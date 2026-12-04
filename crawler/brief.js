@@ -33,7 +33,7 @@ function laneOf(r) {
   return { lane: null, ratio };
 }
 
-export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins = [], mechOf }) {
+export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins = [], mechOf, reviews = {} }) {
   const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
   const lanes = Object.fromEntries(rows.map((r) => [r.key, laneOf(r)]));
   const adCount = {};
@@ -68,9 +68,11 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
     const why = [`đà tăng thuộc top ${Math.max(1, 100 - x.momentum)}% game mới`];
     if (adCount[x.key]) why.push(`${adCount[x.key]} quảng cáo đang chạy → họ đang chi tiền mua người chơi`);
     if (apps[x.key]) why.push('đã lọt bảng xếp hạng');
+    const rv = reviews.games?.[x.key];
+    const pain = rv?.topics?.length && rv.nLow >= 5 ? `người chơi chê: ${rv.topics.slice(0, 2).map((t) => `${t.name.toLowerCase()} (${t.pct}% review 1–2★)`).join(', ')}` : null;
     return {
       key: x.key, title: x.title, dev: x.dev, store: x.store, storeName: STORE[x.store], url: x.url, age: x.age, speed,
-      mech: x.mech, mechName: m.name, hook: m.hook, lane: lanes[x.mech]?.lane || null, studios: r?.cloneDevs ?? 0, ads: adCount[x.key] || 0, why,
+      mech: x.mech, mechName: m.name, hook: m.hook, lane: lanes[x.mech]?.lane || null, studios: r?.cloneDevs ?? 0, ads: adCount[x.key] || 0, why, pain,
     };
   });
 
@@ -98,6 +100,8 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
     lines.push(r.newGames ? `${r.newGames} game mới trong 60 ngày, ${r.hotNewGames} đang tăng mạnh, ${r.cloneDevs} studio` : 'Chưa thấy game mới cùng kiểu trong 60 ngày: ít người làm (tốt), nhưng cũng chưa có bằng chứng nhu cầu mới');
     if (r.topGames?.length) lines.push(`Đang có mặt: ${r.topGames.slice(0, 3).map((g) => `${g.title} #${g.rank} (${g.cc.toUpperCase()})`).join(', ')}`);
     if (r.activeAds) lines.push(`${r.activeAds} quảng cáo đang chạy cho game cùng kiểu`);
+    const rm = (reviews.mechs || []).find((x) => x.key === k);
+    if (rm?.topics?.length) lines.push(`Người chơi dòng game này hay chê: ${rm.topics.slice(0, 3).map((t) => `${t.name.toLowerCase()} (${t.pct}%)`).join(', ')} → cơ hội làm khác`);
     return { key: k, name: r.name, lane: l.lane, lines, topGames: (r.topGames || []).slice(0, 5).map((g) => g.title) };
   });
 
@@ -115,7 +119,7 @@ async function addConcepts(brief, fit) {
   const allowed = [...new Set([...brief.games.map((g) => g.title), ...['green', 'yellow'].flatMap((l) => brief.lanes[l].flatMap((x) => x.examples)), ...brief.pinned.flatMap((p) => p.topGames)])];
   if (aiEnabled() && (brief.games.length || brief.pinned.length)) {
     const data = {
-      games: brief.games.map((g) => ({ title: g.title, mechanic: g.mechName, hook: g.hook, age: g.age, speed: g.speed, ads: g.ads, studiosSameMechanic: g.studios })),
+      games: brief.games.map((g) => ({ title: g.title, mechanic: g.mechName, hook: g.hook, age: g.age, speed: g.speed, ads: g.ads, studiosSameMechanic: g.studios, playerComplaints: g.pain })),
       openLanes: brief.lanes.green.map((x) => ({ mechanic: x.name, reason: x.reason, examples: x.examples })),
       crowdedLanes: brief.lanes.yellow.map((x) => ({ mechanic: x.name, reason: x.reason, examples: x.examples })),
       avoid: brief.lanes.red.map((x) => x.name),
@@ -127,6 +131,7 @@ Dữ liệu thị trường hôm nay (đã lọc đúng hồ sơ người đọc
 Hãy đề xuất ĐÚNG 2 concept game để prototype:
 - Concept 1: dựa trên cơ chế đang ghim (pinned) nếu có, mượn một điểm hấp dẫn cụ thể từ một game trong "games" hoặc "openLanes".
 - Concept 2: dựa trên game mạnh nhất trong "games" hoặc một cơ chế trong "openLanes", thêm một biến tấu để khác biệt với các studio đang làm.
+Nếu có "playerComplaints" hoặc lời chê trong "signals", hãy dùng nó làm điểm khác biệt (ví dụ người chơi ghét quảng cáo ép buộc → thiết kế quảng cáo tự nguyện).
 Ràng buộc: màn hình dọc, điều khiển 1 ngón, có 2 vòng lặp (core + meta), một người làm được bản chơi thử trong 2 tuần. Không chọn cơ chế trong "avoid".
 Mỗi trường viết tiếng Việt, tối đa 25 từ, cụ thể (người chơi làm gì, nhận gì), không chung chung.
 "ref" phải là tên một game có trong dữ liệu, chép y nguyên. Không bịa số liệu; "why" chỉ dùng số có trong dữ liệu.
@@ -181,6 +186,7 @@ export function briefTelegram(b, site) {
       L.push(`${i + 1}. <a href="${escH(g.url)}">${escH(g.title)}</a> – ${escH(g.dev)} (${g.storeName})`);
       L.push(`   ${LANE_ICON[g.lane] || '⚪'} ${escH(g.mechName)} · ra mắt ${g.age} ngày${g.speed ? ` · ${escH(g.speed)}` : ''}`);
       L.push(`   Vì sao: ${escH(g.why.join('; '))}`);
+      if (g.pain) L.push(`   ⚠️ ${escH(g.pain)}`);
     });
   }
   const lanePart = (key, title) => {
@@ -213,7 +219,7 @@ export function briefMarkdown(b) {
   const L = ['## Bản tin hành động (đã lọc theo hồ sơ dev)', ''];
   if (b.games.length) {
     L.push('### Game nên chơi thử hôm nay');
-    b.games.forEach((g, i) => L.push(`${i + 1}. **${g.title}** – ${g.dev} (${g.storeName}) – ${g.mechName} [${LANE_TEXT[g.lane] || 'chưa phân làn'}], ra mắt ${g.age} ngày${g.speed ? `, ${g.speed}` : ''}. Vì sao: ${g.why.join('; ')}. ${g.url}`));
+    b.games.forEach((g, i) => L.push(`${i + 1}. **${g.title}** – ${g.dev} (${g.storeName}) – ${g.mechName} [${LANE_TEXT[g.lane] || 'chưa phân làn'}], ra mắt ${g.age} ngày${g.speed ? `, ${g.speed}` : ''}. Vì sao: ${g.why.join('; ')}.${g.pain ? ` Lưu ý: ${g.pain}.` : ''} ${g.url}`));
     L.push('');
   }
   for (const [k, t] of [['green', 'Cơ chế còn cửa'], ['yellow', 'Nóng nhưng đông'], ['red', 'Nên tránh']]) {

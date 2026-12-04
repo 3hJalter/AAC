@@ -4,7 +4,7 @@
 
   /* ================= Trạng thái ================= */
   const DEFAULT = {
-    tab: 'home', cc: 'us', watchLocal: [], compare: [], mech: '', prof: null, ideaFilter: '', theme: 'auto', cmp: 1, store: 'all', genre: 'all', hideNG: true,
+    tab: 'home', cc: 'us', watchLocal: [], compare: [], mech: '', prof: null, ideaFilter: '', rvScope: 'fit', theme: 'auto', cmp: 1, store: 'all', genre: 'all', hideNG: true,
     ov: { sort: 'delta' },
     chart: { store: 'gplay', cat: 'all', coll: 'free', move: 'all', win: 30, sort: 'rank', q: '' },
     pub: { view: 'watch', store: 'all', win: 30, sort: 'games', q: '' },
@@ -368,7 +368,7 @@
     if (!b) return '';
     const LI = { green: '🟢', yellow: '🟡', red: '🔴' };
     const games = b.games.map((g, i) => `<li><b>${i + 1}. <a href="#" data-ng="${esc(g.key)}">${esc(g.title)}</a></b> – ${esc(g.dev)} (${esc(g.storeName)}) · <a href="${esc(g.url)}" target="_blank" rel="noopener">store ↗</a><br>
-      <span class="muted">${LI[g.lane] || '⚪'} ${esc(g.mechName)} · ra mắt ${g.age} ngày${g.speed ? ` · ${esc(g.speed)}` : ''}</span><br>Vì sao: ${esc(g.why.join('; '))}</li>`).join('');
+      <span class="muted">${LI[g.lane] || '⚪'} ${esc(g.mechName)} · ra mắt ${g.age} ngày${g.speed ? ` · ${esc(g.speed)}` : ''}</span><br>Vì sao: ${esc(g.why.join('; '))}${g.pain ? `<br><span class="down">⚠️ ${esc(g.pain)}</span>` : ''}</li>`).join('');
     const lane = (k, t) => b.lanes[k].length ? `<h3 style="margin:12px 0 4px">${LI[k]} ${t}</h3><ul class="summary">${b.lanes[k].map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}${x.examples.length ? ` <span class="muted">(vd: ${esc(x.examples.join(', '))})</span>` : ''}</li>`).join('')}</ul>` : '';
     const pinned = b.pinned.map((p) => `<h3 style="margin:12px 0 4px">📌 Cơ chế bạn ghim: ${esc(p.name)} ${p.lane ? LI[p.lane] : ''}</h3><ul class="summary">${p.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`).join('');
     const concepts = b.concepts.map((c, i) => `<div class="card" style="margin:8px 0"><b>💡 Concept ${i + 1}: ${esc(c.name)}</b>
@@ -1085,20 +1085,37 @@
   }
 
   /* ================= Đánh giá người chơi ================= */
+  const mechName = (k) => (D.cache['reports/latest.json']?.mechanics || []).find((m) => m.key === k)?.name || k;
   async function vReviews() {
     const d = await load('reviews.json');
-    if (!d || !Object.keys(d.games || {}).length) return '<div class="note">Chưa có dữ liệu đánh giá. Crawler phân tích review của game đang theo dõi (đã lưu vào repo), game tăng hạng mạnh và game mới nóng sau mỗi lần chạy.</div>';
-    const list = Object.values(d.games).sort((a, b) => b.updated.localeCompare(a.updated));
-    return `<p class="desc muted">${list.length} game · làm mới mỗi 3 ngày. ${d.ai ? 'Tóm tắt bằng AI dựa trên khoảng 100–150 review mới nhất.' : 'Thêm secret <code>GEMINI_API_KEY</code> để có tóm tắt AI (người chơi thích / chê / muốn gì, cơ hội cho game cạnh tranh).'}</p>
+    await load('reports/latest.json');
+    if (!d || !Object.keys(d.games || {}).length) return '<div class="note">Chưa có dữ liệu đánh giá. Crawler phân tích review của game đúng hồ sơ (game đang theo dõi, game dẫn đầu cơ chế bạn ghim, game mới đang lên) sau mỗi lần chạy.</div>';
+    const scope = S.rvScope || 'fit';
+    const hasFit = Object.values(d.games).some((g) => g.fit !== undefined);
+    const list = Object.values(d.games).filter((g) => !hasFit || scope === 'all' || g.fit).sort((a, b) => (b.nLow || 0) - (a.nLow || 0) || b.updated.localeCompare(a.updated));
+    const bar = (pct, cls = 'var(--down)') => `<div class="meter" style="width:120px;display:inline-block;vertical-align:middle"><i style="width:${Math.min(100, pct)}%;background:${cls}"></i></div>`;
+    const mechHtml = (d.mechs || []).length ? `<div class="section card"><h2 style="margin-top:0">Người chơi từng dòng game chê gì nhiều nhất</h2>
+      <p class="desc">Gộp review 1–2★ của các game cùng cơ chế. Lời chê lặp lại ở nhiều game = <b>điểm đau của cả dòng game</b>, cũng là chỗ game của bạn có thể làm khác để nổi bật.</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${d.mechs.map((m) => `<div class="card"><b>${esc(m.name)}</b> <span class="gd">· ${m.games.length} game · ${m.nLow} review thấp</span>
+        <table data-nosort style="margin-top:6px">${m.topics.map((t) => `<tr><td style="border:0;padding:3px 6px 3px 0">${esc(t.name)}</td><td style="border:0;padding:3px 0;white-space:nowrap">${bar(t.pct)} ${t.pct}%</td></tr>`).join('')}</table>
+        ${m.ideas.length ? `<div class="gd nw" style="margin-top:6px"><b>Nên làm khác</b></div><ul class="summary">${m.ideas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <div class="gd">Game: ${esc(m.games.join(', '))}</div></div>`).join('')}</div></div>` : '';
+    return `<div class="note" style="margin-bottom:10px"><b>Dùng trang này để làm gì?</b> Đọc lý do người chơi <b>bỏ</b> các game cùng kiểu với game bạn định làm (quảng cáo dày, quá khó, hết màn…). Mỗi lời chê phổ biến là một điểm khác biệt bạn có thể thiết kế ngay từ prototype. Chỉ phân tích game đúng hồ sơ: game bạn theo dõi, game dẫn đầu cơ chế bạn ghim, game mới đang lên.</div>
+      <div class="filters">${hasFit ? seg('rvScope', [['fit', 'Đúng hồ sơ'], ['all', 'Tất cả (cả game cũ)']], 'Phạm vi') : ''}</div>
+      ${mechHtml}
+      <p class="desc muted">${list.length} game · làm mới mỗi 3 ngày · ${d.ai ? 'tóm tắt AI từ khoảng 100–150 review mới nhất' : 'thêm GEMINI_API_KEY để có tóm tắt AI'}.</p>
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(380px,1fr))">${list.map((g) => {
         const total = g.dist.reduce((a, b) => a + b, 0) || 1;
         const L = (arr, cls = '') => (arr || []).map((x) => `<li class="${cls}">${esc(x)}</li>`).join('');
-        return `<div class="card"><div class="row" style="justify-content:space-between"><div class="gr" data-app="${esc(g.key)}" style="padding:0">${icon(D.apps[g.key]?.i, 'sm')}<div><div class="gt">${esc(g.title)}</div><div class="gd">${esc(g.why)} · ${g.count} review · ${dmy(g.updated)}</div></div></div><span class="score">${g.avg}★</span></div>
-          <div style="margin:8px 0">${[5, 4, 3, 2, 1].map((s) => `<div class="row gd" style="gap:6px">${s}★ <div class="meter" style="width:160px"><i style="width:${(g.dist[s - 1] / total) * 100}%;background:${s >= 4 ? 'var(--up)' : s <= 2 ? 'var(--down)' : 'var(--muted)'}"></i></div> ${g.dist[s - 1]}</div>`).join('')}</div>
-          ${g.ai ? `<p><b>${esc(g.ai.summary || '')}</b></p><div class="dash2"><div><div class="gd up"><b>Thích</b></div><ul class="summary">${L(g.ai.likes)}</ul></div><div><div class="gd down"><b>Chê</b></div><ul class="summary">${L(g.ai.dislikes)}</ul></div></div>
-            <div class="gd"><b>Người chơi muốn</b></div><ul class="summary">${L(g.ai.requests)}</ul><div class="gd nw"><b>Cơ hội cho game của bạn</b></div><ul class="summary">${L(g.ai.opportunities)}</ul>`
-            : `<div class="gd"><b>Review thấp</b></div><ul class="summary">${(g.low || []).map((x) => `<li>${x.s}★ ${esc(x.t)}</li>`).join('')}</ul><div class="gd"><b>Review cao</b></div><ul class="summary">${(g.high || []).map((x) => `<li>${x.s}★ ${esc(x.t)}</li>`).join('')}</ul>`}</div>`;
-      }).join('')}</div>`;
+        const lowPct = Math.round(((g.dist[0] + g.dist[1]) / total) * 100);
+        return `<div class="card"><div class="row" style="justify-content:space-between"><div class="gr" data-app="${esc(g.key)}" style="padding:0">${icon(D.apps[g.key]?.i, 'sm')}<div><div class="gt">${esc(g.title)}</div><div class="gd">${esc(g.why)}${(g.mechs || []).length ? ` · ${esc(g.mechs.map((k) => mechName(k)).join(', '))}` : ''} · ${g.count} review · ${dmy(g.updated)}</div></div></div><b style="font-size:18px">${g.avg}★</b></div>
+          <div class="gd" style="margin:6px 0">${lowPct}% review là 1–2★ ${bar(lowPct)}</div>
+          ${g.topics?.length ? `<div class="gd"><b>Lý do cho 1–2★</b></div><table data-nosort>${g.topics.map((t) => `<tr><td style="border:0;padding:2px 6px 2px 0">${esc(t.name)}</td><td style="border:0;padding:2px 0;white-space:nowrap">${bar(t.pct)} ${t.pct}% <span class="gd">(${t.n})</span></td></tr>`).join('')}</table>` : ''}
+          ${g.likes?.length ? `<div class="gd" style="margin-top:4px"><b>Được khen</b>: ${g.likes.map((t) => `${esc(t.name)} (${t.pct}%)`).join(' · ')}</div>` : ''}
+          ${g.ai ? `<p style="margin:8px 0 4px"><b>${esc(g.ai.summary || '')}</b></p>${(g.ai.opportunities || []).length ? `<div class="gd nw"><b>Game của bạn nên làm khác</b></div><ul class="summary">${L(g.ai.opportunities)}</ul>` : ''}
+            <details><summary class="gd">Thích / chê / muốn chi tiết</summary><div class="dash2"><div><div class="gd up"><b>Thích</b></div><ul class="summary">${L(g.ai.likes)}</ul></div><div><div class="gd down"><b>Chê</b></div><ul class="summary">${L(g.ai.dislikes)}</ul></div></div><div class="gd"><b>Người chơi muốn</b></div><ul class="summary">${L(g.ai.requests)}</ul></details>` : ''}
+          <details><summary class="gd">Trích review</summary><div class="gd"><b>Thấp</b></div><ul class="summary">${(g.low || []).map((x) => `<li>${x.s}★ ${esc(x.t)}</li>`).join('')}</ul><div class="gd"><b>Cao</b></div><ul class="summary">${(g.high || []).map((x) => `<li>${x.s}★ ${esc(x.t)}</li>`).join('')}</ul></details></div>`;
+      }).join('') || '<div class="empty">Chưa có game đúng hồ sơ nào được phân tích. Lần crawl tới sẽ có.</div>'}</div>`;
   }
 
   /* ================= Sổ ý tưởng ================= */

@@ -190,7 +190,7 @@ export async function buildReport(date) {
   };
   const profile = await readJSON('config-profile.json', { pins: [] });
   try {
-    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech });
+    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews: await readJSON('reviews.json', {}) });
   } catch (e) { log('  ✗ Bản tin hành động:', e.message); }
   report.ai = await aiNarrative(report);
   const mh = await readJSON('reports/mechanics-history.json', { dates: [], series: {} });
