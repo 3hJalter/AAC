@@ -4,7 +4,7 @@
 //   portrait: hợp màn hình dọc (0-1) · control: độ đơn giản điều khiển (0-1) · build: độ khó làm một mình (1 dễ - 5 khó)
 //   meta: hợp vòng lặp thứ 2 / meta game (0-1) · art: lượng art cần (1 ít - 3 nhiều) · threeD: thường làm 3D · monet: kiểu kiếm tiền chính
 export const MECHANICS = [
-  { key: 'arrow', name: 'Arrow / gỡ mũi tên', en: /\barrows?\b|unblock|untangle arrow/i, cn: /箭|拔箭/, portrait: 1, control: 1, build: 1, meta: 0.6, art: 1, threeD: false, monet: 'IAA + hybrid',
+  { key: 'arrow', name: 'Arrow / gỡ mũi tên', en: /\barrows?\b(?!\s*words)|untangle arrow/i, cn: /箭|拔箭/, portrait: 1, control: 1, build: 1, meta: 0.6, art: 1, threeD: false, monet: 'IAA + hybrid',
     hook: 'Chạm vào mũi tên để nó bay ra theo hướng chỉ, gỡ dần cả khối mà không bị kẹt.', twists: ['Mũi tên có màu phải bay vào đúng cổng', 'Khối 3D xoay được', 'Mỗi màn gỡ xong mở một mảnh tranh/căn phòng'] },
   { key: 'screw', name: 'Screw / ốc vít', en: /\bscrews?\b|\bnuts?\b|\bbolts?\b|pin out|unscrew/i, cn: /螺丝|螺钉/, portrait: 1, control: 1, build: 2, meta: 0.6, art: 2, threeD: true, monet: 'IAA + hybrid',
     hook: 'Tháo ốc theo đúng màu vào hộp, các tấm kim loại rơi dần theo vật lý.', twists: ['Ốc mở khoá nhân vật/công cụ', 'Tháo rời đồ vật để sửa (repair meta)', 'Chế độ thời gian ngắn'] },

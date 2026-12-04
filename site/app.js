@@ -356,6 +356,25 @@
     return out;
   }
   const bar = (v, color = 'var(--accent)') => `<div class="meter" style="width:70px"><i style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></i></div>`;
+  // Bản tin hành động (crawler/brief.js): game nên chơi thử, làn cơ chế, cơ chế ghim, concept, việc hôm nay
+  function briefCard(b) {
+    if (!b) return '';
+    const LI = { green: '🟢', yellow: '🟡', red: '🔴' };
+    const games = b.games.map((g, i) => `<li><b>${i + 1}. <a href="#" data-ng="${esc(g.key)}">${esc(g.title)}</a></b> – ${esc(g.dev)} (${esc(g.storeName)}) · <a href="${esc(g.url)}" target="_blank" rel="noopener">store ↗</a><br>
+      <span class="muted">${LI[g.lane] || '⚪'} ${esc(g.mechName)} · ra mắt ${g.age} ngày${g.speed ? ` · ${esc(g.speed)}` : ''}</span><br>Vì sao: ${esc(g.why.join('; '))}</li>`).join('');
+    const lane = (k, t) => b.lanes[k].length ? `<h3 style="margin:12px 0 4px">${LI[k]} ${t}</h3><ul class="summary">${b.lanes[k].map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}${x.examples.length ? ` <span class="muted">(vd: ${esc(x.examples.join(', '))})</span>` : ''}</li>`).join('')}</ul>` : '';
+    const pinned = b.pinned.map((p) => `<h3 style="margin:12px 0 4px">📌 Cơ chế bạn ghim: ${esc(p.name)} ${p.lane ? LI[p.lane] : ''}</h3><ul class="summary">${p.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`).join('');
+    const concepts = b.concepts.map((c, i) => `<div class="card" style="margin:8px 0"><b>💡 Concept ${i + 1}: ${esc(c.name)}</b>
+      <ul class="summary"><li>Core: ${esc(c.core)}</li><li>Meta: ${esc(c.meta)}</li>${c.ref ? `<li>Tham chiếu: ${esc(c.ref)}</li>` : ''}${c.why ? `<li>Vì sao lúc này: ${esc(c.why)}</li>` : ''}${c.risk ? `<li>Rủi ro: ${esc(c.risk)}</li>` : ''}${c.test ? `<li>Đo khi test: ${esc(c.test)}</li>` : ''}</ul>
+      <button class="btn no-print" data-idea="${esc(JSON.stringify({ title: c.name, notes: `Core: ${c.core}\nMeta: ${c.meta}\nTham chiếu: ${c.ref || ''}\nRủi ro: ${c.risk}\nĐo: ${c.test}`, source: 'Bản tin ' + b.date }))}">💡 Lưu vào sổ ý tưởng</button></div>`).join('');
+    return `<div class="section card"><h2 style="margin-top:0">Bản tin hành động <span class="tag">lọc cho game dọc, 1 ngón, 2 vòng lặp</span></h2>
+      ${games ? `<h3 style="margin:8px 0 4px">🎮 Game nên chơi thử hôm nay</h3><ul class="summary" style="list-style:none;padding-left:4px">${games}</ul>` : ''}
+      ${lane('green', 'Cơ chế còn cửa')}${lane('yellow', 'Nóng nhưng đông')}${lane('red', 'Nên tránh')}${pinned}
+      ${concepts ? `<h3 style="margin:12px 0 4px">Concept để prototype <span class="tag gray">${esc(b.conceptSource || '')}</span></h3>${concepts}` : ''}
+      ${b.todo.length ? `<h3 style="margin:12px 0 4px">✅ Việc hôm nay</h3><ol>${b.todo.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
+      <p class="gd">${esc(b.confidence.join(' '))}</p></div>`;
+  }
+
   async function vReport() {
     const idxR = await load('reports/index.json');
     if (!idxR?.dates?.length) return '<div class="note">Chưa có báo cáo. Báo cáo được tạo tự động sau mỗi lần crawl.</div>';
@@ -372,6 +391,7 @@
         <p class="desc muted" style="margin:2px 0 0">Tạo lúc ${new Date(r.generated).toLocaleString('vi-VN')} · dữ liệu chart ${dmy(r.chartDate)}${r.prevDate ? `, so với ${dmy(r.prevDate)}` : ''}</p></div>
         <div class="row no-print">${sel('rep.date', idxR.dates.map((d) => [d, dmy(d)]), 'Xem ngày')}<button class="btn" onclick="window.print()">🖨 In / lưu PDF</button></div></div>
       ${r.historyDays < 7 ? `<div class="note">Lịch sử mới có ${r.historyDays + 1} ngày: điểm "đang lên" (tăng hạng, thay đổi top 100 so với 7 ngày trước) sẽ chính xác hơn sau khoảng 1 tuần chạy. Hiện tại đề xuất dựa nhiều vào game mới, Trung Quốc và quảng cáo.</div>` : ''}
+      ${briefCard(r.brief)}
       <div class="section card"><h2 style="margin-top:0">Điểm nổi bật</h2><ul class="summary">${r.highlights.map((h) => `<li>${h.text}</li>`).join('') || '<li>Chưa có.</li>'}</ul></div>
       ${r.ai ? `<div class="section card"><h2 style="margin-top:0">Nhận định AI <span class="tag gray">${esc(r.ai.provider || '')} ${esc(r.ai.model || '')}</span></h2>${r.ai.error ? `<div class="down">Lỗi: ${esc(r.ai.error)}</div>` : md(r.ai.text) + `<button class="btn no-print" data-idea="${esc(JSON.stringify({ title: 'Concept AI ' + r.date, notes: r.ai.text.slice(0, 1500), source: 'Nhận định AI ' + r.date }))}">💡 Lưu nhận định vào sổ ý tưởng</button>`}<p class="gd">Do AI viết dựa trên số liệu bên dưới, cần tự kiểm chứng trước khi quyết định.</p></div>`
         : `<div class="note no-print">Muốn có phần <b>nhận định AI</b> (tóm tắt + 3 concept đề xuất viết bằng lời) mỗi ngày: thêm secret <code>GEMINI_API_KEY</code> (miễn phí tại aistudio.google.com) hoặc <code>ANTHROPIC_API_KEY</code>.</div>`}

@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import { COUNTRIES } from './config.js';
 import { readJSON, log, fetchText } from './lib.js';
+import { briefTelegram } from './brief.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const strip = (s) => String(s ?? '').replace(/<[^>]+>/g, '');
@@ -43,35 +44,24 @@ export async function sendNotifications(date) {
   const meta = await readJSON('meta.json', {});
   const site = meta.repo ? `https://${meta.repo.split('/')[0].toLowerCase()}.github.io/${meta.repo.split('/')[1]}/` : null;
 
-  const sections = [];
-  if (report) {
-    sections.push(['📊 Nổi bật', report.highlights.slice(0, 4).map((h) => strip(h.text))]);
-    sections.push(['🎯 Đề xuất core gameplay', report.proposals.slice(0, 3).map((p, i) => `${i + 1}. ${p.name} – ${p.score} điểm (cơ hội ${p.opportunity}, khả thi ${p.feasibility})`)]);
-  }
+  const extras = [];
   const moves = await watchMoves(apps);
-  if (moves.length) sections.push(['👀 Game đang theo dõi', moves.slice(0, 10)]);
-  const newPub = (pubs.newApps || []).filter((x) => x.firstSeen === date);
-  if (newPub.length) sections.push(['🏢 NPH theo dõi vừa ra game', newPub.slice(0, 8).map((x) => `${x.title} (${x.seed}${x.store === 'gplay' ? ', Google Play' : ', App Store'})`)]);
-  if (mh && mh.dates.length >= 2 && profile.pins?.length) {
-    const n = mh.dates.length - 1;
-    const lines = [];
-    for (const k of profile.pins) {
-      const s = mh.series[k]; if (!s) continue;
-      const d = (s.top100[n] ?? 0) - (s.top100[n - 1] ?? 0);
-      const name = report?.mechanics.find((m) => m.key === k)?.name || k;
-      lines.push(`${name}: ${s.top100[n]} game trong top 100 (${d >= 0 ? '+' : ''}${d})${Math.abs(d) >= 3 ? ' ⚡' : ''}`);
-    }
-    if (lines.length) sections.push(['📌 Cơ chế đang ghim', lines]);
-  }
+  if (moves.length) extras.push(['👀 Game đang theo dõi', moves.slice(0, 10)]);
   const bad = health.items.filter((x) => !x.ok && x.failDays >= 2 && !x.optional);
-  if (bad.length) sections.push(['⚠️ Nguồn lỗi nhiều ngày', bad.map((x) => `${x.group} – ${x.name}: lỗi ${x.failDays} ngày${x.error ? ` (${x.error.slice(0, 80)})` : ''}`)]);
-  if (report?.ai?.text) {
-    const firstSection = report.ai.text.split(/\n## /)[1] || report.ai.text;
-    sections.push(['🤖 Nhận định AI', firstSection.split('\n').filter((l) => /^[-*] /.test(l.trim())).slice(0, 4).map((l) => strip(l.trim().slice(2)).replace(/\*\*/g, ''))]);
-  }
+  if (bad.length) extras.push(['⚠️ Nguồn lỗi nhiều ngày', bad.map((x) => `${x.group} – ${x.name}: lỗi ${x.failDays} ngày${x.error ? ` (${x.error.slice(0, 80)})` : ''}`)]);
+  const extraHtml = extras.map(([h, lines]) => `\n<b>${esc(h)}</b>\n${lines.map((l) => `• ${esc(l)}`).join('\n')}`).join('\n');
 
   const title = `Chart Tracker – ${date.split('-').reverse().join('/')}`;
-  const text = [`<b>${esc(title)}</b>`, ...sections.map(([h, lines]) => `\n<b>${esc(h)}</b>\n${lines.map((l) => `• ${esc(l)}`).join('\n')}`), site ? `\n<a href="${site}#/report">Mở báo cáo đầy đủ</a>` : ''].join('\n');
+  let text;
+  if (report?.brief) {
+    text = briefTelegram(report.brief, site);
+    if (extraHtml) text = text.replace(/\n<i>⚠️/, `${extraHtml}\n\n<i>⚠️`);
+  } else {
+    // dự phòng khi chưa có bản tin hành động
+    const sections = [];
+    if (report) sections.push(['📊 Nổi bật', report.highlights.slice(0, 4).map((h) => strip(h.text))]);
+    text = [`<b>${esc(title)}</b>`, ...sections.map(([h, lines]) => `\n<b>${esc(h)}</b>\n${lines.map((l) => `• ${esc(l)}`).join('\n')}`), extraHtml, site ? `\n<a href="${site}#/report">Mở báo cáo đầy đủ</a>` : ''].join('\n');
+  }
   if (tg) {
     try {
       // Cắt theo dòng để không làm gãy thẻ HTML (Telegram giới hạn 4096 ký tự/tin)
@@ -96,7 +86,7 @@ export async function sendNotifications(date) {
       const { default: nodemailer } = await import('nodemailer');
       const port = Number(process.env.SMTP_PORT || 465);
       const tr = nodemailer.createTransport({ host: process.env.SMTP_HOST, port, secure: port === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
-      const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5"><h2>${esc(title)}</h2>${sections.map(([h, lines]) => `<h3 style="margin:16px 0 4px">${esc(h)}</h3><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`).join('')}${site ? `<p><a href="${site}#/report">Mở báo cáo đầy đủ</a></p>` : ''}</div>`;
+      const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6">${text.replace(/\n/g, '<br>')}</div>`;
       await tr.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to: process.env.MAIL_TO, subject: title, html });
       log('  ✓ Đã gửi email');
     } catch (e) { log('  ✗ Email:', e.message.slice(0, 200)); }

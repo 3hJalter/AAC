@@ -54,6 +54,7 @@ export const NEWGAME_TERMS = [
   'block blast', 'merge game', 'merge story', 'bus jam', 'parking jam', 'hexa sort', 'color sort', 'jigsaw puzzle',
   'coloring game', 'hidden objects', 'find differences', 'word puzzle', 'crossword', 'sudoku', 'number match', 'brain test',
   'draw puzzle', 'connect lines', 'pin pull', 'escape room', 'idle game', 'tycoon simulator', 'survival', 'shooter',
+  'puzzle rpg', 'dungeon puzzle', 'tidy up', 'cozy game',
 ];
 export const NEWGAME_COUNTRIES_IOS = ['us', 'ph', 'ca', 'au'];   // nước đầu quét đủ từ khoá; các nước sau (thường dùng để soft-launch) quét 25 từ khoá đầu
 export const NEWGAME_COUNTRIES_GPLAY = ['us', 'ph', 'ca'];      // tương tự, các nước sau quét 20 từ khoá đầu

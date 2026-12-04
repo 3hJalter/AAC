@@ -4,13 +4,13 @@ import { COUNTRIES, CATEGORIES, COLLECTIONS, DEV_PROFILE } from './config.js';
 import { readJSON, writeJSON, log, daysBetween } from './lib.js';
 import { askAI, aiEnabled, aiName, aiError } from './ai.js';
 import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
+import { buildBrief, briefMarkdown, BIG_PUBS } from './brief.js';
 
 const STORE = { gplay: 'Google Play', ios: 'App Store' };
 const CC = Object.fromEntries(COUNTRIES.map((c) => [c.code, c.name]));
 const chartLabel = (ck) => { const [s, c, l] = ck.split('.'); return `${STORE[s]} · ${CATEGORIES.find((x) => x.key === c)?.name} · ${COLLECTIONS.find((x) => x.key === l)?.name}`; };
 const PUZZLE_TO_MECH = { screw: 'screw', yarn: 'yarn', word: 'word', sort: 'goodsort', merge: 'merge', jam: 'jam', tile: 'tile', block: 'block', match3: 'match3', solitaire: 'solitaire', find: 'find', jigsaw: 'coloring', brain: 'brain', number: 'number', draw: 'draw' };
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const BIG_PUBS = /playrix|dream games|king\b|peak|moon active|scopely|supercell|zynga|playtika|tencent|netease|miniclip|rovio/i;
 
 function idxAtOrBefore(dates, target) { let j = -1; for (let k = dates.length - 1; k >= 0; k--) if (dates[k] <= target) { j = k; break; } return j; }
 
@@ -188,6 +188,10 @@ export async function buildReport(date) {
     highlights, proposals, mechanics: rows,
     weights: { growth: 0.3, chart: 0.15, newGames: 0.25, china: 0.1, ads: 0.1, steam: 0.05, saturation: -0.15, opportunityVsFeasibility: [0.65, 0.35] },
   };
+  const profile = await readJSON('config-profile.json', { pins: [] });
+  try {
+    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech });
+  } catch (e) { log('  ✗ Bản tin hành động:', e.message); }
   report.ai = await aiNarrative(report);
   const mh = await readJSON('reports/mechanics-history.json', { dates: [], series: {} });
   if (!mh.dates.includes(date)) mh.dates.push(date);
@@ -208,6 +212,7 @@ export async function buildReport(date) {
   const strip = (t) => String(t || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const L = [];
   L.push(`# Báo cáo thị trường game mobile – ${date}`, '', `Người đọc: ${DEV_PROFILE}`, '', `Dữ liệu: bảng xếp hạng Google Play/App Store 5 nước (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh), game mới 60 ngày, quảng cáo (Apple/Google/Meta), Trung Quốc, Steam. Lịch sử: ${report.historyDays + 1} ngày.`, '');
+  if (report.brief) L.push(briefMarkdown(report.brief));
   L.push('## Điểm nổi bật', ...report.highlights.map((h) => `- ${strip(h.text)}`), '');
   L.push('## Top 5 core gameplay đề xuất (điểm = 65% cơ hội thị trường + 35% khả thi khi làm một mình)');
   report.proposals.forEach((p, i) => {
