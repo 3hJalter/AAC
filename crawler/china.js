@@ -76,6 +76,7 @@ async function taptap() {
     } catch (e) { log('  ✗ TapTap', board, e.message); }
     await sleep(300);
   }
+  if (!Object.values(out).some((x) => x.length)) throw new Error('không lấy được bảng nào (TapTap thường chặn IP ngoài Trung Quốc/Việt Nam)');
   return out;
 }
 async function iosCn() {
@@ -159,9 +160,8 @@ const gameKey = (t) => String(t || '').split(/[：:（(\-—|]/)[0].replace(/[\s
 
 /* ---------- Tin ngành Trung Quốc ---------- */
 const CN_FEEDS = [
-  { name: 'GameLook', url: 'https://www.gamelook.com.cn/feed' },
+  { name: 'GameLook', url: 'http://www.gamelook.com.cn/feed/' },
   { name: '游戏陀螺', url: 'https://www.youxituoluo.com/feed' },
-  { name: '游戏葡萄', url: 'https://youxiputao.com/feed' },
 ];
 async function cnNews(date, old) {
   const parser = new XMLParser({ ignoreAttributes: false });

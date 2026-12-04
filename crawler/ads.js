@@ -1,19 +1,48 @@
 // Kho quảng cáo chung: Apple Ad Repository (API chính thức, EU), Google Ads Transparency (dữ liệu công khai),
 // Meta Ad Library (API chính thức, cần META_TOKEN). Xếp theo cùng một điểm.
 import { AD_GAMES_PER_RUN, AD_WEIGHTS, AD_STOPPED_FACTOR, EU_COUNTRIES } from './config.js';
-import { fetchJSON, fetchText, readJSON, writeJSON, pool, log, daysBetween, normTitle, coreTitle } from './lib.js';
+import { fetchJSON, fetchText, readJSON, writeJSON, pool, log, daysBetween, normTitle, coreTitle, sleep } from './lib.js';
 
 const DAY = 86400e3;
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const normDev = (s) => normTitle(s).replace(/\b(ltd|limited|llc|inc|gmbh|co|corp|pte|sa|srl|ab|oy|as|bv|plc|sas|jsc|company|technology|technologies|games?|studios?)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
 /* ---------- Apple ---------- */
+// API giới hạn tối đa 5 nước mỗi lần gọi và giới hạn tốc độ chặt -> gọi tuần tự, giãn cách, thử lại khi 429
+let appleQueue = Promise.resolve();
+function appleGet(url) {
+  const run = appleQueue.then(async () => {
+    for (let t = 0; t < 4; t++) {
+      const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 ChartTracker' }, signal: AbortSignal.timeout(30000) });
+      if (res.status === 429) { await sleep(15000 * (t + 1)); continue; }
+      await sleep(2500);
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+      return res.json();
+    }
+    throw new Error('HTTP 429 (giới hạn tốc độ)');
+  });
+  appleQueue = run.catch(() => {});
+  return run;
+}
 async function appleAds(iosId) {
-  const ql = `type==APP;id==${iosId};countryOrRegion=in=(${EU_COUNTRIES.join(',')});datePreset==LAST_90_DAYS`;
-  const j = await fetchJSON(`https://adrepository.apple.com/api/v1/ad-repository-ads?ql=${encodeURIComponent(ql)}&offset=0&limit=100`, { headers: { accept: 'application/json' } }, 2);
-  const end = j.dataEndDate ? Date.parse(j.dataEndDate.replace(' ', 'T') + 'Z') : Date.now();
+  const rows = [];
+  let end = 0;
+  for (let i = 0; i < EU_COUNTRIES.length; i += 5) {
+    const ql = `type==APP;id==${iosId};countryOrRegion=in=(${EU_COUNTRIES.slice(i, i + 5).join(',')});datePreset==LAST_90_DAYS`;
+    const j = await appleGet(`https://adrepository.apple.com/api/v1/ad-repository-ads?ql=${encodeURIComponent(ql)}&offset=0&limit=100`);
+    rows.push(...(j.data || []));
+    if (j.dataEndDate) end = Math.max(end, Date.parse(j.dataEndDate.replace(' ', 'T') + 'Z'));
+    if (i === 0 && !(j.data || []).length && i + 5 < EU_COUNTRIES.length) {
+      // thị trường lớn nhất không có quảng cáo -> thử thêm 1 nhóm rồi dừng để tiết kiệm lượt gọi
+      const ql2 = `type==APP;id==${iosId};countryOrRegion=in=(${EU_COUNTRIES.slice(5, 10).join(',')});datePreset==LAST_90_DAYS`;
+      const j2 = await appleGet(`https://adrepository.apple.com/api/v1/ad-repository-ads?ql=${encodeURIComponent(ql2)}&offset=0&limit=100`);
+      if (!(j2.data || []).length) break;
+      rows.push(...j2.data); i += 5;
+    }
+  }
+  if (!end) end = Date.now();
   const byId = new Map();
-  (j.data || []).forEach((a, idx) => {
+  rows.forEach((a, idx) => {
     const g = byId.get(a.adId) || { a, idx, countries: new Set(), first: Infinity, last: 0 };
     g.countries.add(a.countryOrRegion);
     g.first = Math.min(g.first, Date.parse(a.firstImpressionDate.replace(' ', 'T') + 'Z'));

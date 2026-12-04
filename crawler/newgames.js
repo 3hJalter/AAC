@@ -127,15 +127,15 @@ export async function crawlNewGames(date, apps) {
   // ---------- Kiểu game đang bị clone: cùng tên chính, ≥3 studio trong 60 ngày ----------
   const groups = {};
   for (const x of items) {
-    const c = coreTitle(x.title);
-    if (c.length < 4) continue;
+    const c = coreTitle(x.title).replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim();
+    if (c.length < 4 || !/\p{L}{3,}/u.test(c)) continue;
     const g = (groups[c] ||= { key: c, name: x.title.split(/\s[-–—|:]\s|[:：|]/)[0].trim(), ios: 0, gplay: 0, devs: new Set() });
     g[x.store]++; g.devs.add((x.dev || '').toLowerCase());
   }
   const trends = Object.values(groups).filter((g) => g.devs.size >= 3)
     .map((g) => ({ key: g.key, name: g.name, ios: g.ios, gplay: g.gplay, devs: g.devs.size })).sort((a, b) => b.devs - a.devs).slice(0, 40);
   const clusterOf = Object.fromEntries(trends.map((t) => [t.key, t.key]));
-  for (const x of items) x.cluster = clusterOf[coreTitle(x.title)] || null;
+  for (const x of items) x.cluster = clusterOf[coreTitle(x.title).replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim()] || null;
 
   // dọn cache: bỏ game quá hạn, giữ đánh dấu "old" để không lấy lại chi tiết
   for (const [k, e] of Object.entries(cache)) if (!e.old && e.rel && e.rel < cutoff) cache[k] = { old: 1 };

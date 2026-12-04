@@ -62,4 +62,5 @@ export const NEWGAME_SIMILAR = 60;       // số game mới dùng làm gốc đ�
 export const AD_GAMES_PER_RUN = 80;      // số game quét quảng cáo mỗi ngày (xoay vòng)
 export const AD_WEIGHTS = { days: 0.4, impressions: 0.3, variants: 0.2, platforms: 0.1 };
 export const AD_STOPPED_FACTOR = 0.7;
-export const EU_COUNTRIES = ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'];
+// sắp theo quy mô thị trường; Apple Ad Repository chỉ nhận tối đa 5 nước mỗi lần gọi và không hỗ trợ LT, MT
+export const EU_COUNTRIES = ['DE', 'FR', 'IT', 'ES', 'NL', 'PL', 'SE', 'BE', 'AT', 'PT', 'DK', 'FI', 'IE', 'CZ', 'RO', 'GR', 'HU', 'SK', 'BG', 'HR', 'SI', 'LV', 'EE', 'LU', 'CY'];
