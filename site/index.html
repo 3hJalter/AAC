@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chart Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>▲</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">▲</span>
+      <div>
+        <h1>Chart Tracker</h1>
+        <p class="sub">Theo dõi bảng xếp hạng game Google Play &amp; App Store</p>
+      </div>
+    </div>
+    <div class="status" id="status">Đang tải…</div>
+  </header>
+  <nav class="tabs" id="tabs"></nav>
+  <section class="globalbar" id="globalbar"></section>
+  <main id="main"><div class="loading">Đang tải…</div></main>
+  <div class="modal" id="modal" hidden><div class="modal-box"><button class="modal-x" data-act="close">✕</button><div id="modal-body"></div></div></div>
+  <script src="genre.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

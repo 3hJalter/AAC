@@ -1,0 +1,23 @@
+{
+  "name": "chart-tracker",
+  "version": "1.0.0",
+  "description": "Theo dõi bảng xếp hạng game Google Play & App Store",
+  "scripts": {
+    "crawl": "node crawler/run.js",
+    "mock": "node crawler/mock.js",
+    "build": "node crawler/build.js",
+    "serve": "npx serve dist"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "google-play-scraper": "^10.1.4"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

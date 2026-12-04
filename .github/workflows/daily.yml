@@ -1,0 +1,69 @@
+name: Crawl & deploy
+
+on:
+  schedule:
+    - cron: '17 1 * * *'   # 08:17 giờ Việt Nam mỗi ngày
+  workflow_dispatch:        # nút "Run workflow" để cập nhật ngay
+  push:
+    branches: [main]
+    paths: ['site/**']      # sửa giao diện thì deploy lại (không crawl)
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lấy dữ liệu cũ từ nhánh "data"
+        run: |
+          git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data || mkdir -p data
+          rm -rf data/.git
+
+      - name: Crawl
+        if: github.event_name != 'push'
+        env:
+          META_TOKEN: ${{ secrets.META_TOKEN }}
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: npm run crawl
+
+      - name: Lưu dữ liệu vào nhánh "data" (ghi đè, không phình lịch sử git)
+        if: github.event_name != 'push'
+        run: |
+          cd data
+          git init -q -b data
+          git add -A
+          git -c user.name="chart-tracker-bot" -c user.email="bot@users.noreply.github.com" commit -qm "data $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+
+      - run: npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: crawl
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
