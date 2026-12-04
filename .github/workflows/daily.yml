@@ -10,7 +10,7 @@ on:
   workflow_dispatch:        # nút "Run workflow" để cập nhật ngay
   push:
     branches: [main]
-    paths: ['site/**', 'config/**']  # sửa giao diện / danh sách theo dõi thì deploy lại (không crawl)
+    paths: ['site/**', 'config/**', '.github/workflows/daily.yml']  # sửa giao diện / cấu hình thì deploy lại (không crawl)
 
 permissions:
   contents: write
