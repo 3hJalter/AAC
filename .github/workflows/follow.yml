@@ -1,0 +1,37 @@
+name: Theo dõi nhà phát hành
+
+# Nút "Theo dõi nhà phát hành" trên web mở một issue có tiêu đề "[follow] store:devId | Tên".
+# Workflow này cập nhật config/publishers.json rồi đóng issue. Chỉ chủ repo mới thêm được.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  follow:
+    if: startsWith(github.event.issue.title, '[follow]') || startsWith(github.event.issue.title, '[unfollow]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cập nhật danh sách
+        if: github.event.issue.user.login == github.repository_owner
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        run: |
+          node crawler/follow.js "$TITLE"
+          if ! git diff --quiet; then
+            git -c user.name="chart-tracker-bot" -c user.email="bot@users.noreply.github.com" commit -am "$TITLE"
+            git push
+          fi
+      - name: Đóng issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event.issue.user.login }}" = "${{ github.repository_owner }}" ]; then
+            gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Đã cập nhật danh sách theo dõi. Dữ liệu sẽ có ở lần crawl tiếp theo."
+          else
+            gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Chỉ chủ repo mới thay đổi được danh sách theo dõi."
+          fi

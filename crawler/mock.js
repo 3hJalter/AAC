@@ -60,17 +60,6 @@ await writeJSON('news.json', { updated: date, items: Array.from({ length: 30 }, 
   link: `https://example.com/news/${i}`, source: pick(['PocketGamer.biz', 'MobileGamer.biz', 'GamesIndustry.biz']), date: dates[N - 1 - Math.floor(i / 3)],
   desc: 'Đây là dữ liệu mẫu để thử giao diện.', tags: [pick(['Puzzle/Casual', 'Doanh thu', 'M&A / Đầu tư', 'UA / Quảng cáo'])],
 })) });
-const sg = {}; const sl = (n) => Array.from({ length: n }, () => 1000 + Math.floor(rnd() * 200));
-for (const id of sl(80)) sg[id] = { name: `Steam Game ${id}`, img: `https://picsum.photos/seed/s${id}/184/69`, dev: pick(DEV), genres: [pick(['Puzzle', 'Casual', 'Action', 'Indie', 'Strategy'])], rel: dates[Math.floor(rnd() * N)], price: '$9.99', reviews: Math.floor(rnd() * 50000), positive: 0, desc: 'Very Positive' };
-for (const g of Object.values(sg)) g.positive = Math.floor(g.reviews * (0.6 + rnd() * 0.38));
-const ids = Object.keys(sg).map(Number);
-const lst = (name) => { const l = ids.sort(() => rnd() - 0.5).slice(0, 30); return { name, ids: l, prev: Object.fromEntries(l.map((id) => [id, Math.floor(rnd() * 35)])) }; };
-await writeJSON('steam.json', { updated: date, lists: { top_sellers: lst('Bán chạy'), new_releases: lst('Mới phát hành'), most_played: lst('Nhiều người chơi') }, games: sg });
-const tl = (name) => ({ name, items: Array.from({ length: 30 }, (_, i) => ({ id: i, title: `中国游戏 ${i + 1}`, icon: `https://picsum.photos/seed/cn${i}${name.length}/64`, url: 'https://www.taptap.cn', score: (6 + rnd() * 3.5).toFixed(1), hits: Math.floor(rnd() * 1e6), reserve: Math.floor(rnd() * 2e6), fans: Math.floor(rnd() * 1e6), tags: [pick(['休闲', '益智', '消除', '模拟', 'RPG'])], rank: i + 1, prevRank: Math.floor(rnd() * 35), released: dates[Math.floor(rnd() * N)] })) });
-await writeJSON('china.json', { updated: date, lists: { hot: tl('TapTap · Hot'), reserve: tl('TapTap · Đặt trước') } });
-const ag = {};
-for (const k of pool.slice(0, 25)) ag[k] = { title: apps[k].t, dev: apps[k].d, icon: apps[k].i, upd: date, ads: Array.from({ length: Math.floor(rnd() * 40) }, (_, i) => ({ id: `${k}${i}`, page: apps[k].d, start: dates[Math.floor(rnd() * N)], stop: rnd() < 0.3 ? date : null, platforms: ['facebook', 'instagram'], text: 'Can you solve this level? 🧩' })) };
-await writeJSON('ads.json', { updated: date, countries: ['DE', 'FR'], games: ag });
 const vids = {};
 for (let i = 0; i < 24; i++) vids[`v${i}`] = { id: 'dQw4w9WgXcQ', title: `${apps[pool[i]].t} gameplay #${i}`, channel: 'Mock Channel', published: dates[N - 1 - i], query: 'puzzle game gameplay', game: pool[i], thumb: `https://picsum.photos/seed/v${i}/320/180`, views: Math.floor(rnd() * 1e6), likes: Math.floor(rnd() * 2e4) };
 await writeJSON('videos.json', { updated: date, videos: vids });

@@ -73,3 +73,47 @@ export async function pool(items, limit, fn) {
 }
 
 export const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+// Chuẩn hoá tên game để so khớp giữa các nguồn
+export function normTitle(s) {
+  return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[™®©]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+// Phần tên chính (trước dấu ":" / " - " / "|"), dùng để phát hiện clone và khớp tên
+export function coreTitle(s) {
+  const head = String(s || '').split(/\s[-–—|:]\s|[:：|]/)[0];
+  return normTitle(head).replace(/\b(3d|2d|game|games|puzzle game|free|hd|new|the)\b/g, ' ').replace(/\s+/g, ' ').trim() || normTitle(s);
+}
+
+// Chỉ mục game đang trong bảng xếp hạng (theo ngày mới nhất, mọi quốc gia)
+export async function chartIndex(apps) {
+  const { COUNTRIES } = await import('./config.js');
+  const byKey = {};
+  for (const c of COUNTRIES) {
+    const h = await readJSON(`history/${c.code}.json`, null);
+    if (!h || !h.dates.length) continue;
+    const i = h.dates.length - 1;
+    for (const [ck, chart] of Object.entries(h.charts)) {
+      for (const [k, arr] of Object.entries(chart)) {
+        const now = arr[i] || 0;
+        if (!now) continue;
+        const prev = arr[i - 1] || 0;
+        const e = (byKey[k] ||= { key: k, rank: 999, charts: 0, delta: null, cc: c.code });
+        e.charts++;
+        if (now < e.rank) { e.rank = now; e.cc = c.code; }
+        if (prev) e.delta = Math.max(e.delta ?? -999, prev - now);
+      }
+    }
+  }
+  const byName = {};
+  for (const [k, e] of Object.entries(byKey)) {
+    const t = apps[k]?.t;
+    if (!t) continue;
+    e.title = t;
+    for (const n of new Set([normTitle(t), coreTitle(t)])) {
+      if (n.length < 3) continue;
+      if (!byName[n] || byName[n].rank > e.rank) byName[n] = e;
+    }
+  }
+  return { byKey, byName };
+}

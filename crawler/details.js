@@ -31,7 +31,7 @@ async function gplayDetails(date, apps) {
       if (d.released) { const t = Date.parse(d.released + ' UTC'); if (!isNaN(t)) a.rel = new Date(t).toISOString().slice(0, 10); }
       a.sc = d.score ? Math.round(d.score * 100) / 100 : a.sc;
       a.inst = d.maxInstalls; a.rv = d.ratings;
-      a.d = d.developer || a.d; a.i = d.icon || a.i;
+      a.d = d.developer || a.d; a.i = d.icon || a.i; a.di = d.developerId || a.di;
       a.upd = date;
       pushStat(a, date, d.maxInstalls, d.ratings);
       ok++;
@@ -60,7 +60,7 @@ async function iosDetails(date, apps) {
         a.sc = r.averageUserRating ? Math.round(r.averageUserRating * 100) / 100 : a.sc;
         a.rv = r.userRatingCount; a.gn = r.primaryGenreName;
         a.ng = r.genreIds && !r.genreIds.includes('6014') ? 1 : undefined;
-        a.d = r.sellerName || r.artistName || a.d;
+        a.d = r.sellerName || r.artistName || a.d; a.di = r.artistId ? String(r.artistId) : a.di;
         a.upd = date;
         pushStat(a, date, null, r.userRatingCount);
         ok++;

@@ -7,41 +7,45 @@ Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ li�
 
 | Tab | Nội dung | Nguồn |
 |---|---|---|
-| Tổng quan | Game nổi bật trên nhiều bảng, tăng hạng mạnh, mới vào top 50, rớt hạng | Google Play + App Store |
-| Tóm tắt | Số liệu chính, kiểu game đang lên trong top 100, nhà phát hành nổi bật | (tính từ bảng xếp hạng) |
-| Bảng xếp hạng | Bảng đầy đủ theo store / danh mục / quốc gia, điểm tổng hợp, số ngày trong bảng, biểu đồ hạng | Google Play + App Store |
-| Nhà phát hành | Gộp tên NPH (bỏ Ltd/LLC/Inc…), số game, lượt tăng hạng, game mới vào | (tính từ bảng xếp hạng) |
-| Tin ngành | Tin tổng hợp từ RSS, tự gắn chủ đề | PocketGamer.biz, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun |
-| Game mới | Game phát hành ≤ 60 ngày, lọc theo quy mô/rating, xếp theo đà tăng (đánh giá mới/ngày) | Chi tiết app trên store |
-| Quảng cáo | Quảng cáo Meta của game đang lên + "tín hiệu UA" từ tốc độ tăng đánh giá | Meta Ad Library (tuỳ chọn) |
-| Playable | Kho video gameplay của game puzzle đang lên | YouTube Data API (tuỳ chọn) |
-| Trung Quốc | Bảng Hot / Đặt trước / Thịnh hành / Bán chạy | TapTap |
-| Steam | Bán chạy, mới phát hành, nhiều người chơi, kèm % đánh giá tích cực | Steam Store |
+| Tổng quan | Game nổi bật trên nhiều bảng, tăng hạng mạnh, mới vào top 50, rớt hạng. Chọn được ngày cũ | Google Play + App Store |
+| Tóm tắt | Tóm tắt từng ngày (xem lại ngày cũ), kiểu game đang lên trong top 100, NPH nổi bật | (tính từ bảng xếp hạng) |
+| Bảng xếp hạng | Bảng đầy đủ theo store / danh mục / quốc gia, điểm tổng hợp, số ngày trong bảng, "theo dõi từ" | Google Play + App Store |
+| Nhà phát hành | Danh sách NPH theo dõi (`config/publishers.json`), game mới họ vừa đưa lên store (kể cả chưa vào chart); thống kê NPH từ chart | Google Play developer + iTunes lookup |
+| Tin ngành | Tin RSS, gắn chủ đề, nhận diện bài nhắc game đang trong chart | PocketGamer.biz, Pocket Gamer, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun, GameDev Reports |
+| Game mới | Quét 40 từ khoá thể loại trên từng store + "game tương tự" của Google Play; tốc độ lượt cài, đà tăng (phân vị); **kiểu game đang bị clone** | Google Play search/similar + iTunes Search API |
+| Quảng cáo | Kho quảng cáo chung, chấm điểm theo số ngày chạy / thứ tự hiển thị / bản nhân / nền tảng; xem video | Apple Ad Repository (API chính thức), Google Ads Transparency, Meta Ad Library (cần `META_TOKEN`) |
+| Playable | Playable ad HTML5 **chơi thử ngay trên trang** (xoay ngang/dọc, chơi lại), khớp với game trong chart; video gameplay | Showcase công khai của Playable Factory, Playin, Playturbo, MarketJS… ; YouTube (tuỳ chọn) |
+| Trung Quốc | Bảng tổng hợp gộp mọi nguồn, game mới, puzzle, từng bảng, tin ngành TQ; **dịch tiếng Việt** | WeChat/Douyin mini game (bảng công khai của 引力引擎), TapTap, App Store TQ, Tencent 应用宝, Xiaomi |
+| Steam | Bán chạy tuần (số tuần trên bảng, hạng tuần trước), mới & thịnh hành, sắp ra mắt, nhiều người chơi, bản Puzzle; lọc tag, trailer | Steam Web API |
 
 Theo dõi 5 quốc gia (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh) × danh mục Tất cả / Puzzle / Casual / Arcade × Top miễn phí / Top doanh thu = 70 bảng mỗi ngày, mỗi bảng 200 hạng, lưu 120 ngày.
 
 Kiểu game (Sort/Tidy, Screw, Tile match, Merge…) được **đoán theo tên game**, sửa luật trong `site/genre.js`.
+
+### Theo dõi nhà phát hành
+
+Mở một game bất kỳ → bấm **"+ Theo dõi nhà phát hành"**. Nút này mở một issue GitHub đã điền sẵn tiêu đề; bấm *Submit* là workflow `follow.yml` tự thêm vào `config/publishers.json` và đóng issue (chỉ chủ repo mới thêm được). Lần lấy đầu tiên của một tài khoản chỉ ghi nhận danh sách gốc; game ra sau đó mới được tính là "mới". Cũng có thể sửa tay `config/publishers.json`.
 
 ## Cài đặt (khoảng 5 phút)
 
 1. Tạo repo mới trên GitHub (public để dùng Pages miễn phí) và đẩy toàn bộ thư mục này lên nhánh `main`.
 2. Vào **Settings → Pages → Build and deployment → Source** chọn **GitHub Actions**.
 3. Vào **Settings → Actions → General → Workflow permissions** chọn **Read and write permissions**.
-4. Vào tab **Actions → Crawl & deploy → Run workflow** để chạy lần đầu (mất khoảng 10–20 phút vì phải lấy chi tiết của mọi game).
+4. Vào tab **Actions → Crawl & deploy → Run workflow** để chạy lần đầu (lần đầu mất khoảng 20–40 phút vì phải lấy chi tiết của mọi game; các lần sau nhanh hơn).
 5. Mở `https://<tên-github>.github.io/<tên-repo>/`.
 
 Sau đó workflow tự chạy mỗi ngày lúc 08:17 giờ Việt Nam. Các tab so sánh (tăng hạng, mới vào…) cần **ít nhất 2 ngày** dữ liệu mới có nội dung.
 
 Dữ liệu được lưu ở nhánh `data` (ghi đè mỗi ngày nên repo không phình to).
 
-### Tuỳ chọn: bật tab Quảng cáo và Playable
+### Tuỳ chọn: thêm Meta và video YouTube
 
 Thêm trong **Settings → Secrets and variables → Actions → New repository secret**:
 
 - `META_TOKEN`: access token của [Meta Ad Library API](https://www.facebook.com/ads/library/api) (cần xác minh danh tính trên Facebook). API chỉ trả quảng cáo thương mại chạy ở EU, mặc định lấy ở Đức và Pháp (`META_AD_COUNTRIES` trong `crawler/config.js`).
 - `YT_API_KEY`: API key YouTube Data API v3 (tạo miễn phí trong Google Cloud Console, hạn mức 10.000 đơn vị/ngày là đủ).
 
-Không có hai secret này thì hai tab vẫn hoạt động ở chế độ cơ bản (tín hiệu UA từ đà tăng đánh giá, nút tìm video trên YouTube).
+Không có hai secret này: tab Quảng cáo vẫn có Apple + Google; tab Playable vẫn có playable chơi thử, phần video chỉ có nút tìm trên YouTube.
 
 ## Chạy trên máy
 
@@ -52,7 +56,7 @@ npm run build    # gộp site/ + data/ vào dist/
 npx serve dist   # mở http://localhost:3000
 ```
 
-Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Google Play/App Store). Chỉ chạy một phần: `node crawler/run.js news,steam,china`.
+Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Google Play/App Store). Chỉ chạy một phần: `node crawler/run.js news,steam,china` (các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos).
 
 ## Tuỳ chỉnh
 
@@ -64,13 +68,19 @@ Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Googl
 ## Cấu trúc
 
 ```
-crawler/   run.js (điểm vào) · charts.js · details.js · extras.js · config.js · mock.js · build.js
+crawler/   run.js (điểm vào) · charts.js · details.js · newgames.js · publishers.js · ads.js · playables.js
+           china.js · steam.js · extras.js (tin, video) · follow.js · config.js · mock.js · build.js
+config/    publishers.json (danh sách nhà phát hành theo dõi)
 site/      index.html · app.js · genre.js · style.css   (giao diện tĩnh, không cần build)
 data/      meta.json · apps.json · history/<quốc gia>.json · news/steam/china/ads/videos.json
 ```
 
 ## Lưu ý
 
-- Google Play không có API chính thức; crawler dùng thư viện `google-play-scraper`. Nếu Google đổi giao diện, bảng Google Play có thể lỗi tạm thời cho tới khi thư viện được cập nhật (`npm update google-play-scraper`). Bảng App Store dùng RSS chính thức của Apple nên ổn định hơn.
-- API TapTap là API web không công khai, có thể thay đổi.
-- Hãy tôn trọng điều khoản sử dụng của từng nguồn; crawler đã giới hạn số luồng và chỉ chạy mỗi ngày một lần.
+- Google Play không có API chính thức; crawler dùng thư viện `google-play-scraper`. Nếu Google đổi giao diện, phần Google Play có thể lỗi tạm thời cho tới khi thư viện được cập nhật (`npm update google-play-scraper`). App Store dùng RSS / Search API chính thức của Apple nên ổn định hơn.
+- TapTap, Tencent 应用宝, Xiaomi, 引力引擎, Google Ads Transparency và các trang showcase playable là dữ liệu công khai trên web nhưng không phải API chính thức, có thể đổi cấu trúc bất cứ lúc nào. Mỗi nguồn chạy độc lập: nguồn lỗi sẽ giữ dữ liệu cũ và hiện trạng thái lỗi trên trang, không làm hỏng các nguồn khác.
+- Một số nguồn Trung Quốc có thể chặn IP của máy chủ GitHub (ở Mỹ). Nếu tab Trung Quốc báo lỗi thường xuyên, có thể chạy `node crawler/run.js china` trên máy ở Việt Nam rồi đẩy dữ liệu lên.
+- Video Bilibili chỉ có link tìm kiếm (Bilibili chặn truy cập tự động).
+- Bản dịch tiếng Việt là máy dịch, có bộ nhớ đệm để không dịch lại.
+- Meta Ad Library chỉ lấy qua API chính thức có token; API này chỉ trả quảng cáo thương mại chạy ở EU.
+- Hãy tôn trọng điều khoản sử dụng của từng nguồn; crawler giới hạn số luồng và chỉ chạy mỗi ngày một lần.

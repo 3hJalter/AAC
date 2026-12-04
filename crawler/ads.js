@@ -1,0 +1,181 @@
+// Kho quảng cáo chung: Apple Ad Repository (API chính thức, EU), Google Ads Transparency (dữ liệu công khai),
+// Meta Ad Library (API chính thức, cần META_TOKEN). Xếp theo cùng một điểm.
+import { AD_GAMES_PER_RUN, AD_WEIGHTS, AD_STOPPED_FACTOR, EU_COUNTRIES } from './config.js';
+import { fetchJSON, fetchText, readJSON, writeJSON, pool, log, daysBetween, normTitle, coreTitle } from './lib.js';
+
+const DAY = 86400e3;
+const iso = (t) => new Date(t).toISOString().slice(0, 10);
+const normDev = (s) => normTitle(s).replace(/\b(ltd|limited|llc|inc|gmbh|co|corp|pte|sa|srl|ab|oy|as|bv|plc|sas|jsc|company|technology|technologies|games?|studios?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+
+/* ---------- Apple ---------- */
+async function appleAds(iosId) {
+  const ql = `type==APP;id==${iosId};countryOrRegion=in=(${EU_COUNTRIES.join(',')});datePreset==LAST_90_DAYS`;
+  const j = await fetchJSON(`https://adrepository.apple.com/api/v1/ad-repository-ads?ql=${encodeURIComponent(ql)}&offset=0&limit=100`, { headers: { accept: 'application/json' } }, 2);
+  const end = j.dataEndDate ? Date.parse(j.dataEndDate.replace(' ', 'T') + 'Z') : Date.now();
+  const byId = new Map();
+  (j.data || []).forEach((a, idx) => {
+    const g = byId.get(a.adId) || { a, idx, countries: new Set(), first: Infinity, last: 0 };
+    g.countries.add(a.countryOrRegion);
+    g.first = Math.min(g.first, Date.parse(a.firstImpressionDate.replace(' ', 'T') + 'Z'));
+    g.last = Math.max(g.last, Date.parse(a.lastImpressionDate.replace(' ', 'T') + 'Z'));
+    byId.set(a.adId, g);
+  });
+  const list = [...byId.values()];
+  return list.map((g, n) => {
+    const a = g.a;
+    const video = (a.adAssets || []).find((x) => x.videoUrl)?.videoUrl || null;
+    const pic = (a.adAssets || []).find((x) => x.pictureUrl)?.pictureUrl || a.adBanner?.iconPictureUrl || null;
+    return {
+      id: `apple:${a.adId}`, source: 'apple', active: end - g.last <= 3 * DAY, page: a.developerName, startDate: iso(g.first), endDate: iso(g.last),
+      days: Math.max(1, Math.round((g.last - g.first) / DAY) + 1), variants: g.countries.size, platforms: [a.placement],
+      format: video ? 'VIDEO' : String(a.format || '').toUpperCase(), cta: null, title: a.appName,
+      body: `${a.adBanner?.subtitle || ''} · Nước: ${[...g.countries].sort().join(', ')}`, link: `https://apps.apple.com/app/id${a.appId}`,
+      thumb: pic, video, imprRank: n + 1, imprTotal: list.length, libraryUrl: 'https://adrepository.apple.com/',
+    };
+  });
+}
+
+/* ---------- Google Ads Transparency ---------- */
+async function gRpc(svc, req) {
+  const txt = await fetchText(`https://adstransparency.google.com/anji/_/rpc/${svc}?authuser=`, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'f.req=' + encodeURIComponent(JSON.stringify(req)),
+  }, 2);
+  return JSON.parse(txt);
+}
+async function googleAdvertiser(dev) {
+  const j = await gRpc('SearchService/SearchSuggestions', { 1: dev, 2: 10, 3: 10 });
+  const want = normDev(dev);
+  const hit = (j['1'] || []).map((x) => x['1']).filter(Boolean).find((a) => normDev(a['1']) === want || normDev(a['1']).startsWith(want) || want.startsWith(normDev(a['1'])));
+  return hit ? { id: hit['2'], name: hit['1'] } : null;
+}
+const FORMAT = { 1: 'IMAGE', 2: 'TEXT', 3: 'VIDEO' };
+async function googleAds(adv) {
+  const j = await gRpc('SearchService/SearchCreatives', { 2: 40, 3: { 13: { 1: [adv.id] } }, 7: { 1: 1, 2: 0, 3: 2840 } });
+  const list = j['1'] || [];
+  const out = list.map((c, n) => {
+    const first = Number(c['6']?.['1'] || 0) * 1000, last = Number(c['7']?.['1'] || 0) * 1000;
+    const img = c['3']?.['3']?.['2']?.match(/src="([^"]+)"/)?.[1] || null;
+    return {
+      id: `google:${c['2']}`, source: 'google', active: Date.now() - last <= 2 * DAY, page: c['12'] || adv.name,
+      startDate: first ? iso(first) : null, endDate: last ? iso(last) : null, days: c['13'] || Math.max(1, Math.round((last - first) / DAY)),
+      variants: 1, platforms: ['GOOGLE'], format: FORMAT[c['4']] || 'OTHER', cta: null, title: null, body: null, link: null,
+      thumb: img, video: null, preview: c['3']?.['1']?.['4'] || null, imprRank: n + 1, imprTotal: list.length,
+      libraryUrl: `https://adstransparency.google.com/advertiser/${adv.id}/creative/${c['2']}?region=US`,
+    };
+  });
+  // lấy video YouTube của quảng cáo video
+  await pool(out.filter((x) => x.format === 'VIDEO' && x.preview).slice(0, 25), 4, async (x) => {
+    try {
+      const js = await fetchText(x.preview, {}, 1);
+      const yt = js.match(/(?:ytimg\.com\/vi\/|youtube\.com\/(?:embed\/|watch\?v=)|video_?id["':=\\]+)([\w-]{11})/);
+      if (yt) { x.video = `https://www.youtube.com/watch?v=${yt[1]}`; x.link = x.video; x.thumb = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`; }
+    } catch { /* bỏ qua */ }
+  });
+  // số bản nhân = số quảng cáo dùng cùng video
+  const count = {};
+  for (const x of out) if (x.video) count[x.video] = (count[x.video] || 0) + 1;
+  for (const x of out) { if (x.video) x.variants = count[x.video]; delete x.preview; }
+  return out;
+}
+
+/* ---------- Meta (cần META_TOKEN) ---------- */
+async function metaAds(title, dev, token) {
+  const fields = 'id,page_name,ad_delivery_start_time,ad_delivery_stop_time,publisher_platforms,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions';
+  const url = `https://graph.facebook.com/v21.0/ads_archive?access_token=${token}&ad_type=ALL&ad_active_status=ALL`
+    + `&ad_reached_countries=${encodeURIComponent(JSON.stringify(EU_COUNTRIES))}&search_terms=${encodeURIComponent(title)}`
+    + `&search_type=KEYWORD_EXACT_PHRASE&fields=${fields}&limit=100`;
+  const j = await fetchJSON(url, {}, 2);
+  const want = coreTitle(title), wd = normDev(dev);
+  const rows = (j.data || []).filter((a) => {
+    const hay = normTitle(`${a.page_name} ${(a.ad_creative_link_titles || []).join(' ')} ${(a.ad_creative_link_captions || []).join(' ')}`);
+    return hay.includes(want) || (wd && normDev(a.page_name).includes(wd));
+  });
+  const bodyCount = {};
+  for (const a of rows) { const b = (a.ad_creative_bodies || [''])[0]; bodyCount[b] = (bodyCount[b] || 0) + 1; }
+  return rows.map((a, n) => {
+    const start = a.ad_delivery_start_time?.slice(0, 10), stop = a.ad_delivery_stop_time?.slice(0, 10) || null;
+    const end = stop || iso(Date.now());
+    return {
+      id: `meta:${a.id}`, source: 'meta', active: !stop, page: a.page_name, startDate: start, endDate: end,
+      days: start ? daysBetween(start, end) + 1 : 1, variants: bodyCount[(a.ad_creative_bodies || [''])[0]] || 1,
+      platforms: (a.publisher_platforms || []).map((p) => p.toUpperCase()), format: 'AD', cta: null,
+      title: (a.ad_creative_link_titles || [])[0] || null, body: (a.ad_creative_bodies || [])[0]?.slice(0, 220) || null, link: null,
+      thumb: null, video: null, imprRank: n + 1, imprTotal: rows.length, libraryUrl: `https://www.facebook.com/ads/library/?id=${a.id}`,
+    };
+  });
+}
+
+/* ---------- Điểm ---------- */
+function scoreAll(items) {
+  const maxV = {};
+  for (const x of items) maxV[x.source] = Math.max(maxV[x.source] || 1, x.variants || 1);
+  for (const x of items) {
+    const parts = {
+      days: Math.min(x.days || 0, 180) / 180,
+      impressions: x.imprTotal > 1 ? 1 - (x.imprRank - 1) / x.imprTotal : 1,
+      variants: Math.log1p(x.variants || 1) / Math.log1p(maxV[x.source]),
+      platforms: Math.min((x.platforms || []).length, 5) / 5,
+    };
+    const s = Object.entries(AD_WEIGHTS).reduce((acc, [k, w]) => acc + w * parts[k], 0) * (x.active ? 1 : AD_STOPPED_FACTOR);
+    x.parts = parts;
+    x.score = Math.round(s * 100);
+  }
+}
+
+export async function crawlAds(date, apps, chart) {
+  const state = await readJSON('ads-state.json', { games: {}, adv: {}, seen: {}, items: {} });
+  const token = process.env.META_TOKEN;
+  // game cần quét: đang trong top 50 hoặc vừa tăng mạnh, ưu tiên game lâu chưa quét
+  const cands = Object.values(chart.byKey).filter((e) => !apps[e.key]?.ng && (e.rank <= 50 || (e.delta ?? 0) >= 10));
+  const byTitle = new Map();
+  for (const e of cands) { const n = coreTitle(apps[e.key]?.t); if (n && (!byTitle.has(n) || byTitle.get(n).rank > e.rank)) byTitle.set(n, e); }
+  const games = [...byTitle.entries()].map(([n, e]) => ({ n, e, g: (state.games[n] ||= { key: n }) }))
+    .sort((a, b) => (a.g.lastScan || '').localeCompare(b.g.lastScan || '') || a.e.rank - b.e.rank).slice(0, AD_GAMES_PER_RUN);
+  // tìm id App Store tương ứng theo tên
+  const iosByTitle = {};
+  for (const [k, a] of Object.entries(apps)) if (k.startsWith('ios:') && a.t) iosByTitle[coreTitle(a.t)] ||= k.slice(4);
+  const advDone = new Set();
+  let n = 0;
+  await pool(games, 3, async ({ n: name, e, g }) => {
+    const a = apps[e.key] || {};
+    Object.assign(g, { name: a.t, store: e.key.split(':')[0], appId: e.key.split(':')[1], icon: a.i, lastScan: date, lastError: null });
+    const found = [];
+    const errs = [];
+    const iosId = e.key.startsWith('ios:') ? e.key.slice(4) : iosByTitle[name];
+    if (iosId) { try { found.push(...await appleAds(iosId)); } catch (err) { errs.push('Apple: ' + err.message); } }
+    const dn = normDev(a.d);
+    if (a.d && !advDone.has(dn)) {
+      advDone.add(dn);
+      try {
+        if (!state.adv[dn]) state.adv[dn] = (await googleAdvertiser(a.d)) || null;
+        const adv = state.adv[dn];
+        if (adv) found.push(...(await googleAds(adv)).map((x) => ({ ...x, gameName: `${adv.name} (mọi game)` })));
+      } catch (err) { errs.push('Google: ' + err.message); }
+    }
+    if (token) { try { found.push(...await metaAds(a.t, a.d, token)); } catch (err) { errs.push('Meta: ' + err.message.replace(token, '***')); } }
+    for (const x of found) {
+      state.seen[x.id] ||= date;
+      state.items[x.id] = { game: name, gameName: x.gameName || a.t, store: g.store, appId: g.appId, icon: a.i, ...x, firstSeen: state.seen[x.id] };
+    }
+    g.adCount = found.length;
+    if (errs.length) g.lastError = errs.join(' · ').slice(0, 300);
+    n++;
+  });
+  // dọn quảng cáo cũ
+  for (const [id, x] of Object.entries(state.items)) if (!x.endDate || daysBetween(x.endDate, date) > 120) delete state.items[id];
+  for (const id of Object.keys(state.seen)) if (!state.items[id] && daysBetween(state.seen[id], date) > 180) delete state.seen[id];
+  const items = Object.values(state.items);
+  for (const x of items) x.isNew = daysBetween(x.firstSeen, date) <= 7;
+  scoreAll(items);
+  items.sort((a, b) => b.score - a.score);
+  const sourceCounts = {};
+  for (const x of items) sourceCounts[x.source] = (sourceCounts[x.source] || 0) + 1;
+  await writeJSON('ads-state.json', state);
+  await writeJSON('ads.json', {
+    updated: date, total: items.length, items: items.slice(0, 3000),
+    games: Object.values(state.games).sort((a, b) => (a.name || a.key).localeCompare(b.name || b.key)),
+    sources: { meta: 'Meta', apple: 'App Store', google: 'Google' }, sourceCounts, weights: AD_WEIGHTS, stoppedFactor: AD_STOPPED_FACTOR,
+    meta: !!token,
+  });
+  log(`  ✓ Quảng cáo: quét ${n} game, tổng ${items.length} quảng cáo (${Object.entries(sourceCounts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+}

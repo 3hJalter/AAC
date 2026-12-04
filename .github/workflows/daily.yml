@@ -6,7 +6,7 @@ on:
   workflow_dispatch:        # nút "Run workflow" để cập nhật ngay
   push:
     branches: [main]
-    paths: ['site/**']      # sửa giao diện thì deploy lại (không crawl)
+    paths: ['site/**', 'config/**']  # sửa giao diện / danh sách theo dõi thì deploy lại (không crawl)
 
 permissions:
   contents: write
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   crawl:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 

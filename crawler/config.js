@@ -39,10 +39,27 @@ export const NEWS_FEEDS = [
   { name: 'GamesIndustry.biz', url: 'https://www.gamesindustry.biz/feed' },
   { name: 'Game Developer', url: 'https://www.gamedeveloper.com/rss.xml' },
   { name: 'Deconstructor of Fun', url: 'https://www.deconstructoroffun.com/blog?format=rss' },
+  { name: 'GameDev Reports', url: 'https://gamedevreports.substack.com/feed' },
+  { name: 'Pocket Gamer', url: 'https://www.pocketgamer.com/rss/' },
 ];
 
 // Từ khoá tìm video gameplay (tab Playable) – dùng thêm tên các game puzzle đang lên
 export const VIDEO_KEYWORDS = ['puzzle game gameplay', 'sort puzzle gameplay', 'tile match gameplay', 'screw puzzle gameplay'];
 
-// Quốc gia EU dùng cho Meta Ad Library (API chỉ trả quảng cáo thương mại chạy ở EU)
-export const META_AD_COUNTRIES = ['DE', 'FR'];
+
+// ---------------- Game mới (quét theo từ khoá, Mỹ) ----------------
+export const NEWGAME_TERMS = [
+  'arrow puzzle', 'screw puzzle', 'nuts and bolts', 'yarn puzzle', 'tangle rope', 'sort puzzle', 'ball sort', 'water sort',
+  'goods sort', 'tidy room', 'triple match', 'tile match', 'mahjong', 'match 3', 'bubble shooter', 'block puzzle',
+  'block blast', 'merge game', 'merge story', 'bus jam', 'parking jam', 'hexa sort', 'color sort', 'jigsaw puzzle',
+  'coloring game', 'hidden objects', 'find differences', 'word puzzle', 'crossword', 'sudoku', 'number match', 'brain test',
+  'draw puzzle', 'connect lines', 'pin pull', 'escape room', 'idle game', 'tycoon simulator', 'survival', 'shooter',
+];
+export const NEWGAME_MAX_DETAILS = 2500; // số lần lấy chi tiết app Google Play tối đa mỗi lần chạy
+export const NEWGAME_SIMILAR = 60;       // số game mới dùng làm gốc để lan "game tương tự"
+
+// ---------------- Quảng cáo ----------------
+export const AD_GAMES_PER_RUN = 80;      // số game quét quảng cáo mỗi ngày (xoay vòng)
+export const AD_WEIGHTS = { days: 0.4, impressions: 0.3, variants: 0.2, platforms: 0.1 };
+export const AD_STOPPED_FACTOR = 0.7;
+export const EU_COUNTRIES = ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'];
