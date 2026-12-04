@@ -1,5 +1,9 @@
 name: Crawl & deploy
 
+# Crawl chạy trên máy chọn bởi biến repo CRAWL_RUNNER:
+#   - không đặt  -> máy chủ GitHub (ubuntu-latest, IP Mỹ)
+#   - "self-hosted" -> máy của bạn đã cài GitHub runner (IP Việt Nam, giống bản gốc)
+# Phần build + đưa lên GitHub Pages luôn chạy trên máy chủ GitHub.
 on:
   schedule:
     - cron: '17 1 * * *'   # 08:17 giờ Việt Nam mỗi ngày
@@ -19,8 +23,12 @@ concurrency:
 
 jobs:
   crawl:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    if: github.event_name != 'push'
+    runs-on: ${{ vars.CRAWL_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -33,33 +41,43 @@ jobs:
 
       - name: Lấy dữ liệu cũ từ nhánh "data"
         run: |
+          rm -rf data
           git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data || mkdir -p data
           rm -rf data/.git
 
       - name: Crawl
-        if: github.event_name != 'push'
         env:
           META_TOKEN: ${{ secrets.META_TOKEN }}
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
         run: npm run crawl
 
       - name: Lưu dữ liệu vào nhánh "data" (ghi đè, không phình lịch sử git)
-        if: github.event_name != 'push'
         run: |
           cd data
           git init -q -b data
           git add -A
           git -c user.name="chart-tracker-bot" -c user.email="bot@users.noreply.github.com" commit -qm "data $(date -u +%F)"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          cd .. && rm -rf data/.git
 
-      - run: npm run build
-
+  build:
+    needs: crawl
+    if: always() && (needs.crawl.result == 'success' || needs.crawl.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lấy dữ liệu mới nhất
+        run: git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data || mkdir -p data
+      - run: node crawler/build.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
-    needs: crawl
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages

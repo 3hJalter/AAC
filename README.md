@@ -47,6 +47,17 @@ Thêm trong **Settings → Secrets and variables → Actions → New repository 
 
 Không có hai secret này: tab Quảng cáo vẫn có Apple + Google; tab Playable vẫn có playable chơi thử, phần video chỉ có nút tìm trên YouTube.
 
+### Chạy crawl trên máy của bạn (IP Việt Nam, giống bản gốc)
+
+Mặc định crawl chạy trên máy chủ GitHub ở Mỹ; một số nguồn Trung Quốc có thể chặn IP này. Để crawl chạy trên máy Windows của bạn (web vẫn do GitHub Pages phục vụ):
+
+1. Cài **Node.js 22** (nodejs.org) và **Git for Windows** (git-scm.com) trên máy.
+2. Trên GitHub: **Settings → Actions → Runners → New self-hosted runner → Windows x64**, làm theo các lệnh PowerShell GitHub hiện ra (tạo thư mục `C:\actions-runner`, tải, chạy `config.cmd`). Khi được hỏi *run as service*, chọn **Y** để runner tự chạy nền khi bật máy.
+3. Trên GitHub: **Settings → Secrets and variables → Actions → tab Variables → New repository variable**: Name `CRAWL_RUNNER`, Value `self-hosted`.
+4. Chạy thử **Actions → Crawl & deploy → Run workflow**.
+
+Muốn quay lại chạy trên máy chủ GitHub: xoá biến `CRAWL_RUNNER`. Nếu máy tắt đúng giờ chạy, lượt crawl sẽ xếp hàng chờ (tối đa 24 giờ) và tự chạy khi máy bật lại.
+
 ## Chạy trên máy
 
 ```bash
