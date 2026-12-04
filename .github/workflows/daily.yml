@@ -94,6 +94,8 @@ jobs:
 
   deploy:
     needs: build
+    # always(): vẫn deploy khi crawl bị bỏ qua (lần push chỉ sửa giao diện/cấu hình)
+    if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
