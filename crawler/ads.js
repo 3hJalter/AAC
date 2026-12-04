@@ -12,14 +12,15 @@ const normDev = (s) => normTitle(s).replace(/\b(ltd|limited|llc|inc|gmbh|co|corp
 let appleQueue = Promise.resolve();
 function appleGet(url) {
   const run = appleQueue.then(async () => {
+    let last = 0;
     for (let t = 0; t < 4; t++) {
       const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 ChartTracker' }, signal: AbortSignal.timeout(30000) });
-      if (res.status === 429) { await sleep(15000 * (t + 1)); continue; }
+      if (res.status === 429 || res.status >= 500) { last = res.status; await sleep(15000 * (t + 1)); continue; }
       await sleep(2500);
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}`);
       return res.json();
     }
-    throw new Error('HTTP 429 (giới hạn tốc độ)');
+    throw new Error(last === 429 ? 'HTTP 429 (giới hạn tốc độ)' : `HTTP ${last} (máy chủ Apple tạm lỗi)`);
   });
   appleQueue = run.catch(() => {});
   return run;
@@ -68,7 +69,9 @@ async function appleAds(iosId) {
 let gQueue = Promise.resolve();
 async function gRpc(svc, req) {
   // gọi tuần tự, giãn cách để tránh 429
-  const run = gQueue.then(() => gRpcRaw(svc, req)).finally(() => sleep(1500));
+  const run = gQueue.then(() => gRpcRaw(svc, req))
+    .catch(async (e) => { if (/HTTP 429/.test(e.message)) await sleep(45000); throw e; }) // bị giới hạn: nghỉ lâu trước lượt sau
+    .finally(() => sleep(3000));
   gQueue = run.catch(() => {});
   return run;
 }
@@ -189,6 +192,30 @@ async function tiktokAds(title, dev) {
   });
 }
 
+/* ---------- Ngắt nguồn khi lỗi liên tục (tránh gọi dồn khi bị chặn/giới hạn, và tránh ghi lỗi cho mọi game) ---------- */
+const FATAL = {
+  Meta: [/HTTP 40[03]|OAuthException|"code":\s*(10|190|200)\b|2332002|access token/i, 'Meta chưa cho phép truy cập Ad Library API (thường do tài khoản chưa xác minh danh tính tại facebook.com/ID, hoặc token hết hạn). Đã dừng gọi Meta trong lần chạy này.'],
+  TikTok: [/token|unauthori[sz]ed|access_token|scope|permission|HTTP 40[13]/i, 'TikTok từ chối truy cập (ứng dụng chưa được duyệt hoặc khoá sai). Đã dừng gọi TikTok trong lần chạy này.'],
+};
+const STREAK = { Apple: 5, Google: 3, Meta: 3, TikTok: 3 };
+function newSources() {
+  return Object.fromEntries(['Apple', 'Google', 'Meta', 'TikTok'].map((k) => [k, { ok: 0, fail: 0, skipped: 0, streak: 0, stopped: null, lastError: null }]));
+}
+async function guarded(S, src, fn) {
+  const st = S[src];
+  if (st.stopped) { st.skipped++; return { skipped: true }; }
+  try { const v = await fn(); st.ok++; st.streak = 0; return { v }; } catch (err) {
+    const msg = err.message;
+    st.fail++; st.streak++; st.lastError = msg.slice(0, 300);
+    const f = FATAL[src];
+    if (f && f[0].test(msg)) st.stopped = f[1];
+    else if (st.streak >= STREAK[src]) st.stopped = /429/.test(msg)
+      ? `${src} giới hạn tốc độ (HTTP 429) sau ${st.streak} lần liên tiếp. Đã dừng gọi ${src} ở lần chạy này; các game chưa quét sẽ được ưu tiên ở lần sau.`
+      : `${src} lỗi ${st.streak} lần liên tiếp (${msg.slice(0, 80)}). Đã dừng gọi ${src} ở lần chạy này.`;
+    return { err: msg };
+  }
+}
+
 /* ---------- Điểm ---------- */
 function scoreAll(items) {
   const maxV = {};
@@ -220,33 +247,45 @@ export async function crawlAds(date, apps, chart) {
   const iosByTitle = {};
   for (const [k, a] of Object.entries(apps)) if (k.startsWith('ios:') && a.t) iosByTitle[coreTitle(a.t)] ||= k.slice(4);
   const advDone = new Set();
-  let n = 0;
+  const SRC = newSources();
+  if (!token) SRC.Meta.stopped = 'chưa có META_TOKEN';
+  if (!tiktok) SRC.TikTok.stopped = 'chưa có TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET';
   await pool(games, 3, async ({ n: name, e, g }) => {
     const a = apps[e.key] || {};
-    Object.assign(g, { name: a.t, store: e.key.split(':')[0], appId: e.key.split(':')[1], icon: a.i, lastScan: date, lastError: null });
+    Object.assign(g, { name: a.t, store: e.key.split(':')[0], appId: e.key.split(':')[1], icon: a.i });
     const found = [];
     const errs = [];
+    let skipped = false;
+    const run = async (src, fn, clean = (m) => m) => {
+      const r = await guarded(SRC, src, fn);
+      if (r.skipped) { if (!/chưa có/.test(SRC[src].stopped)) skipped = true; return; }
+      if (r.err) { errs.push(`${src}: ${clean(r.err)}`); return; }
+      found.push(...r.v);
+    };
     const iosId = e.key.startsWith('ios:') ? e.key.slice(4) : iosByTitle[name];
-    if (iosId) { try { found.push(...await appleAds(iosId)); } catch (err) { errs.push('Apple: ' + err.message); } }
+    if (iosId) await run('Apple', () => appleAds(iosId));
     const dn = normDev(a.d);
     if (a.d && !advDone.has(dn)) {
       advDone.add(dn);
-      try {
-        if (!state.adv[dn]) state.adv[dn] = (await googleAdvertiser(a.d)) || null;
+      await run('Google', async () => {
+        if (state.adv[dn] === undefined) state.adv[dn] = (await googleAdvertiser(a.d)) || null;
         const adv = state.adv[dn];
-        if (adv) found.push(...(await googleAds(adv)).map((x) => ({ ...x, gameName: `${adv.name} (mọi game)` })));
-      } catch (err) { errs.push('Google: ' + err.message); }
+        return adv ? (await googleAds(adv)).map((x) => ({ ...x, gameName: `${adv.name} (mọi game)` })) : [];
+      });
     }
-    if (token) { try { found.push(...await metaAds(a.t, a.d, token)); } catch (err) { errs.push('Meta: ' + err.message.split(token).join('***').replace(/https:\/\/graph\.facebook\.com\S*/, '').trim()); } }
-    if (tiktok) { try { found.push(...await tiktokAds(a.t, a.d)); } catch (err) { errs.push('TikTok: ' + err.message.slice(0, 160)); } }
+    if (token) await run('Meta', () => metaAds(a.t, a.d, token), (m) => m.split(token).join('***').replace(/https:\/\/graph\.facebook\.com\S*/, '').trim());
+    if (tiktok) await run('TikTok', () => tiktokAds(a.t, a.d), (m) => m.slice(0, 160));
     for (const x of found) {
       state.seen[x.id] ||= date;
       state.items[x.id] = { game: name, gameName: x.gameName || a.t, store: g.store, appId: g.appId, icon: a.i, ...x, firstSeen: state.seen[x.id] };
     }
     g.adCount = found.length;
-    if (errs.length) g.lastError = errs.join(' · ').slice(0, 300);
+    g.lastError = errs.length ? errs.join(' · ').slice(0, 300) : null;
+    if (!skipped) g.lastScan = date; // nguồn nào bị dừng giữa chừng thì game giữ ưu tiên quét lại lần sau
+    g.lastTry = date;
     n++;
   });
+  for (const [k, v] of Object.entries(SRC)) log(`  · Quảng cáo ${k}: ${v.ok} ok, ${v.fail} lỗi, ${v.skipped} bỏ qua${v.stopped ? ` – ${v.stopped}` : ''}`);
   // dọn quảng cáo cũ
   for (const [id, x] of Object.entries(state.items)) if (!x.endDate || daysBetween(x.endDate, date) > 120) delete state.items[id];
   for (const id of Object.keys(state.seen)) if (!state.items[id] && daysBetween(state.seen[id], date) > 180) delete state.seen[id];
@@ -258,7 +297,7 @@ export async function crawlAds(date, apps, chart) {
   for (const x of items) sourceCounts[x.source] = (sourceCounts[x.source] || 0) + 1;
   await writeJSON('ads-state.json', state);
   await writeJSON('ads.json', {
-    updated: date, total: items.length, items: items.slice(0, 3000),
+    updated: date, total: items.length, items: items.slice(0, 3000), sourceStatus: SRC,
     games: Object.values(state.games).sort((a, b) => (a.name || a.key).localeCompare(b.name || b.key)),
     sources: { meta: 'Meta', tiktok: 'TikTok', apple: 'App Store', google: 'Google' }, sourceCounts, weights: AD_WEIGHTS, stoppedFactor: AD_STOPPED_FACTOR,
     meta: !!token, tiktok,

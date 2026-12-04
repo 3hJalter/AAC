@@ -22,7 +22,8 @@ export async function buildHealth(date) {
   const pe = (pubs?.publishers || []).filter((p) => p.lastError);
   add('Nhà phát hành', 'Tài khoản theo dõi', pubs && pe.length < (pubs.publishers?.length || 1) / 2, (pubs?.publishers?.length || 0) - pe.length, pe[0] ? `${pe.length} tài khoản lỗi: ${pe[0].lastError}` : null);
   const adErr = {};
-  for (const g of ads?.games || []) for (const part of String(g.lastError || '').split(' · ')) { const s = part.split(':')[0]; if (part) (adErr[s] ||= part); }
+  if (ads?.sourceStatus) { for (const [k, v] of Object.entries(ads.sourceStatus)) if (v.stopped && !/^chưa có/.test(v.stopped)) adErr[k] = v.stopped; else if (v.fail && !v.ok) adErr[k] = v.lastError; }
+  else for (const g of ads?.games || []) for (const part of String(g.lastError || '').split(' · ')) { const s = part.split(':')[0]; if (part) (adErr[s] ||= part); }
   const sc = ads?.sourceCounts || {};
   add('Quảng cáo', 'Apple Ad Repository', sc.apple > 0, sc.apple || 0, adErr.Apple);
   add('Quảng cáo', 'Google Ads Transparency', sc.google > 0, sc.google || 0, adErr.Google);

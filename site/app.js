@@ -610,7 +610,15 @@
       ${search('ads.q', 'Game, trang, nội dung…')}
       ${chk('ads.onlyActive', 'Chỉ đang chạy')} ${chk('ads.onlyNew', 'Chỉ mới thấy (7 ngày)')}</div>
       <p class="desc muted">${d.total} quảng cáo · ${games.length} game · quét lần cuối ${dmy(d.updated)}. Một kho chung từ ${d.meta ? 'Meta Ad Library, ' : ''}${d.tiktok ? 'TikTok Commercial Content Library, ' : ''}App Store (Apple Ad Repository, chỉ các nước EU) và Google Ads Transparency, xếp theo cùng một điểm: ${Math.round(W.days * 100)}% số ngày chạy + ${Math.round(W.impressions * 100)}% thứ tự hiển thị nguồn trả về + ${Math.round(W.variants * 100)}% số bản nhân (App Store: số nước; Google: số QC dùng cùng video) + ${Math.round(W.platforms * 100)}% số nền tảng; quảng cáo đã dừng nhân ${d.stoppedFactor}. Không nguồn nào công khai lượt xem nên số ngày chạy là chỉ số chính.${d.meta ? '' : ' <b>Meta chưa bật</b>: thêm secret <code>META_TOKEN</code>.'}${d.tiktok ? '' : ' <b>TikTok chưa bật</b>: cần được duyệt Commercial Content API rồi thêm <code>TIKTOK_CLIENT_KEY</code>, <code>TIKTOK_CLIENT_SECRET</code> (xem README).'}</p>
-      ${(() => { const errs = {}; for (const g of d.games || []) for (const part of String(g.lastError || '').split(' · ')) { const src = part.split(':')[0]; if (src && part) (errs[src] ||= { n: 0, msg: part }).n++; } return Object.entries(errs).map(([src, e]) => `<div class="note" style="margin:0 0 10px"><b>${esc(src)}</b> lỗi ở ${e.n} game. Ví dụ: <code>${esc(e.msg.slice(0, 260))}</code></div>`).join(''); })()}
+      ${(() => {
+        if (d.sourceStatus) {
+          // lần chạy gần nhất: mỗi nguồn quét được bao nhiêu game, lỗi bao nhiêu, có bị dừng không
+          return Object.entries(d.sourceStatus).filter(([, v]) => v.fail || (v.stopped && !/^chưa có/.test(v.stopped))).map(([src, v]) =>
+            `<div class="note" style="margin:0 0 10px"><b>${esc(src)}</b> (lần quét ${dmy(d.updated)}): ${v.ok} game OK, ${v.fail} lỗi${v.skipped ? `, ${v.skipped} để lần sau` : ''}.${v.stopped ? ` ${esc(v.stopped)}` : ''}${v.lastError ? `<div class="gd">Lỗi gần nhất: <code>${esc(v.lastError.slice(0, 220))}</code></div>` : ''}</div>`).join('');
+        }
+        const errs = {}; for (const g of d.games || []) { if (g.lastTry !== d.updated) continue; for (const part of String(g.lastError || '').split(' · ')) { const src = part.split(':')[0]; if (src && part) (errs[src] ||= { n: 0, msg: part }).n++; } }
+        return Object.entries(errs).map(([src, e]) => `<div class="note" style="margin:0 0 10px"><b>${esc(src)}</b> lỗi ở ${e.n} game. Ví dụ: <code>${esc(e.msg.slice(0, 260))}</code></div>`).join('');
+      })()}
       <div class="grid ads">${list.slice(0, L).map((x, i) => `<div class="card ad">
         <div class="ad-media" ${x.video ? `data-play="${esc(x.video)}"` : ''}>${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : `<div class="ad-text">${esc(x.body || x.title || x.format)}</div>`}${x.video ? '<span class="play">▶ video</span>' : ''}</div>
         <div class="b"><div class="row" style="justify-content:space-between"><span class="pill" style="background:var(--accent-soft);color:var(--accent)">#${i + 1} · ${esc(d.sources[x.source] || x.source)}</span>
