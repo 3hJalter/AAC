@@ -5,9 +5,13 @@
 import { profileText, getProfile } from './profile.js';
 import { askJSON, aiEnabled, aiError } from './ai.js';
 import { MECHANICS, feasibility } from './mechanics.js';
+import { readJSON, writeJSON, daysBetween } from './lib.js';
+import { GENRES } from './genres.js';
 
 const OK_GENRE = /puzzle|casual|arcade|board|word|card|trivia|family|educat/i;
-const BAD_GENRE = /action|role ?playing|strategy|racing|sports|adventure|simulation|shooter|music|casino/i;
+// "Đúng hồ sơ" xét KHẢ NĂNG LÀM (cơ chế, độ khó, NPH), không giới hạn thể loại: game lai puzzle × RPG/idle/chiến thuật vẫn được giữ.
+// Chỉ loại các thể loại gần như chắc chắn ngoài tầm: đua xe, thể thao, casino, âm nhạc, bắn súng.
+const BAD_GENRE = /racing|sports|casino|music|shooter/i;
 export const BIG_PUBS = /playrix|dream games|\bking\b|peak games|\bpeak\b|moon active|scopely|supercell|zynga|playtika|tencent|netease|miniclip|rovio|level infinite|garena|funplus|mihoyo|hoyoverse|activision|electronic arts|ubisoft|lilith|krafton|century games|nexters|vng\b/i;
 const BASE_HOT = 0.25; // "đang tăng mạnh" = top 25% đà tăng trong game mới → tỉ lệ trung bình 25%
 const MECH = Object.fromEntries(MECHANICS.map((m) => [m.key, m]));
@@ -22,7 +26,12 @@ export function fitOf({ key, title, dev, genre }, mechOf) {
   const mechs = mechOf(key, title || '').filter((k) => MECH[k] && feasibility(MECH[k]) >= P.minFeasibility && MECH[k].build <= P.maxBuild && !P.hides.includes(k));
   const g = genre || '';
   const devL = (dev || '').toLowerCase();
-  const fit = !!mechs.length && !BIG_PUBS.test(dev || '') && !P.excludeDevs.some((x) => devL.includes(x.toLowerCase())) && !(g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) && !/casino|slots?\b|poker|bingo/i.test(`${title} ${g}`);
+  const onlyJam = mechs.length === 1 && mechs[0] === 'jam';
+  const fit = !!mechs.length && !BIG_PUBS.test(dev || '') && !P.excludeDevs.some((x) => devL.includes(x.toLowerCase()))
+    && !(g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) && !(onlyJam && /simulat|racing|driving/i.test(`${g} ${title}`))
+    // game mô phỏng 3D kiểu "life simulator / driving / open world" chỉ khớp idle: không phải idle tycoon thật
+    && !(/simulat/i.test(g) && !OK_GENRE.test(g) && mechs.every((m) => m === 'idle' || m === 'jam') && !/idle|tycoon|clicker|merge/i.test(title || ''))
+    && !/casino|slots?\b|poker|bingo/i.test(`${title} ${g}`);
   return { fit, mechs };
 }
 
@@ -35,7 +44,7 @@ function laneOf(r) {
   return { lane: null, ratio };
 }
 
-export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins = [], mechOf, reviews = {} }) {
+export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins = [], mechOf, reviews = {}, tags = {}, info = {}, crossovers = [] }) {
   const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
   const lanes = Object.fromEntries(rows.map((r) => [r.key, laneOf(r)]));
   const adCount = {};
@@ -111,20 +120,78 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
   if (historyDays < 7) confidence.push(`Mới có ${historyDays + 1} ngày dữ liệu bảng xếp hạng nên chưa đo được game tăng/giảm hạng; tín hiệu hôm nay chủ yếu từ game mới phát hành. Đủ 8 ngày sẽ có so sánh tuần.`);
   confidence.push('Số game mới phụ thuộc từ khoá đang quét; "tăng mạnh" = đà tăng thuộc top 25% trong số game mới.');
 
-  const brief = { date, profile: profileText(), games, lanes: { green, yellow, red }, pinned, confidence, concepts: [], conceptSource: null, todo: [] };
+  // 4) hướng lai: cơ chế đem sang thể loại khác (từ ma trận thể loại × cơ chế)
+  const cross = crossovers.slice(0, 3).map((c) => ({ label: c.label, reason: c.reason, mech: c.mech, genre: c.genre, examples: c.examples.map((e) => e.title).filter(Boolean).slice(0, 2) }));
+
+  // 5) 3 game chơi thử mỗi ngày: 1 game mới đang lên · 1 game dẫn đầu cơ chế bạn quan tâm · 1 game lai thể loại. Không lặp lại trong 14 ngày.
+  const daily = await dailyPlay({ date, apps, tags, info, fit, picks, pins, crossovers, adCount, reviews, byKey, lanes });
+
+  const brief = { date, profile: profileText(), daily, games, lanes: { green, yellow, red }, pinned, crossovers: cross, confidence, concepts: [], conceptSource: null, todo: [] };
   await addConcepts(brief, fit);
   brief.todo = todo(brief);
   return brief;
 }
 
+const GN = Object.fromEntries(GENRES.map((g) => [g.key, g.name]));
+const FOCUS = {
+  new: 'Xem 3 phút đầu: game dạy chơi thế nào, lúc nào thấy "à, hay" (hook), bao lâu thì hiện quảng cáo đầu tiên.',
+  leader: 'Xem meta loop: tiền kiếm từ màn chơi dùng vào đâu, điều gì kéo người chơi quay lại ngày mai, họ bán gì (gói, xoá quảng cáo, battle pass).',
+  cross: 'Xem cách họ ghép 2 thể loại: phần nào là lõi puzzle, phần nào mượn từ thể loại kia, phần nào bạn mượn được cho game của mình.',
+};
+async function dailyPlay({ date, apps, tags, info, fit, picks, pins, crossovers, adCount, reviews, byKey, lanes }) {
+  const hist = await readJSON('reports/daily-play.json', { days: {} });
+  const recent = new Set(Object.entries(hist.days).filter(([d]) => d !== date && daysBetween(d, date) <= 14).flatMap(([, ks]) => ks));
+  const used = new Set();
+  const ok = (k) => k && !recent.has(k) && !used.has(k);
+  const likes = getProfile().likes;
+  const out = [];
+  const mk = (slot, k, extra) => {
+    const a = apps[k] || {}; const x = fit.find((y) => y.key === k) || {};
+    const t = tags[k] || {};
+    const rv = reviews.games?.[k];
+    used.add(k);
+    out.push({
+      slot, key: k, title: a.t || x.title, dev: a.d || x.dev, store: k.split(':')[0], storeName: STORE[k.split(':')[0]], url: a.u || x.url,
+      icon: a.li ? `data/${a.li}` : a.i || (x.li ? `data/${x.li}` : x.icon), genre: t.g ? GN[t.g] : null, mechs: (t.m || x.mechs || []).map((m) => MECH[m]?.name).filter(Boolean).slice(0, 2),
+      pain: rv?.topics?.length && rv.nLow >= 5 ? `người chơi chê: ${rv.topics.slice(0, 2).map((q) => `${q.name.toLowerCase()} (${q.pct}%)`).join(', ')}` : null,
+      ads: adCount[k] || 0, focus: FOCUS[slot], ...extra,
+    });
+  };
+  // ô 1: game mới đang lên, đúng hồ sơ
+  const n1 = picks.find((x) => ok(x.key)) || fit.filter((x) => x.momentum >= 80 && x.age <= 60).sort((a, b) => b.momentum - a.momentum).find((x) => ok(x.key));
+  if (n1) mk('new', n1.key, { label: 'Game mới đang lên', reason: `ra mắt ${n1.age} ngày, đà tăng thuộc top ${Math.max(1, 100 - n1.momentum)}% game mới · ${MECH[n1.mech]?.name || ''}` });
+  // ô 2: game dẫn đầu (hạng cao nhất) của cơ chế đang ghim / thích / làn xanh
+  const focusMechs = [...pins, ...likes, ...Object.entries(lanes).filter(([, l]) => l.lane === 'green').map(([k]) => k)];
+  for (const m of focusMechs) {
+    const lead = Object.entries(tags).filter(([k, t]) => info[k]?.best && t.m.includes(m) && ok(k) && !BIG_PUBS.test(apps[k]?.d || '')).sort((a, b) => info[a[0]].best.rank - info[b[0]].best.rank)[0];
+    if (lead) { const b = info[lead[0]].best; mk('leader', lead[0], { label: pins.includes(m) ? 'Dẫn đầu cơ chế bạn ghim' : likes.includes(m) ? 'Dẫn đầu cơ chế bạn thích' : 'Dẫn đầu cơ chế còn cửa', reason: `${MECH[m].name}: đang #${b.rank} (${b.cc.toUpperCase()})${byKey[m] ? `, ${byKey[m].inCharts} game cùng cơ chế trong bảng` : ''}` }); break; }
+  }
+  // ô 3: game lai thể loại (từ ma trận); không có thì lấy game mới đúng hồ sơ thuộc thể loại khác
+  for (const c of crossovers) {
+    const e = c.examples.find((y) => ok(y.key) && (y.fit || !BIG_PUBS.test(apps[y.key]?.d || '')) && tags[y.key]?.g !== 'casino');
+    if (e) { mk('cross', e.key, { label: 'Game lai thể loại', reason: `${c.label}: ${c.reason}` }); break; }
+  }
+  if (out.length < 3) {
+    const g0 = new Set(out.map((o) => tags[o.key]?.g));
+    const alt = fit.filter((x) => x.momentum >= 75 && ok(x.key) && !g0.has(tags[x.key]?.g)).sort((a, b) => b.momentum - a.momentum)[0]
+      || fit.filter((x) => x.momentum >= 75 && ok(x.key)).sort((a, b) => b.momentum - a.momentum)[0];
+    if (alt) mk(out.some((o) => o.slot === 'cross') ? 'new' : 'cross', alt.key, { label: 'Thêm một hướng khác', reason: `${MECH[alt.mech]?.name || ''}, ra mắt ${alt.age} ngày, đà tăng top ${Math.max(1, 100 - alt.momentum)}%` });
+  }
+  hist.days[date] = out.map((o) => o.key);
+  for (const d of Object.keys(hist.days)) if (daysBetween(d, date) > 60) delete hist.days[d];
+  await writeJSON('reports/daily-play.json', hist);
+  return out.slice(0, 3);
+}
+
 async function addConcepts(brief, fit) {
-  const allowed = [...new Set([...brief.games.map((g) => g.title), ...['green', 'yellow'].flatMap((l) => brief.lanes[l].flatMap((x) => x.examples)), ...brief.pinned.flatMap((p) => p.topGames)])];
+  const allowed = [...new Set([...brief.daily.map((g) => g.title), ...brief.crossovers.flatMap((c) => c.examples), ...brief.games.map((g) => g.title), ...['green', 'yellow'].flatMap((l) => brief.lanes[l].flatMap((x) => x.examples)), ...brief.pinned.flatMap((p) => p.topGames)])];
   if (aiEnabled() && (brief.games.length || brief.pinned.length)) {
     const data = {
       games: brief.games.map((g) => ({ title: g.title, mechanic: g.mechName, hook: g.hook, age: g.age, speed: g.speed, ads: g.ads, studiosSameMechanic: g.studios, playerComplaints: g.pain })),
       openLanes: brief.lanes.green.map((x) => ({ mechanic: x.name, reason: x.reason, examples: x.examples })),
       crowdedLanes: brief.lanes.yellow.map((x) => ({ mechanic: x.name, reason: x.reason, examples: x.examples })),
       avoid: brief.lanes.red.map((x) => x.name),
+      crossovers: brief.crossovers.map((c) => ({ hybrid: c.label, evidence: c.reason, examples: c.examples })),
       pinned: brief.pinned.map((p) => ({ mechanic: p.name, hook: MECH[p.key]?.hook, twists: MECH[p.key]?.twists, signals: p.lines })),
     };
     const prompt = `Bạn là game designer giàu kinh nghiệm về game mobile casual/hybrid-casual.
@@ -132,7 +199,7 @@ Người đọc: ${profileText()}
 Dữ liệu thị trường hôm nay (đã lọc đúng hồ sơ người đọc) ở dạng JSON bên dưới.
 Hãy đề xuất ĐÚNG 2 concept game để prototype:
 - Concept 1: dựa trên cơ chế đang ghim (pinned) nếu có, mượn một điểm hấp dẫn cụ thể từ một game trong "games" hoặc "openLanes".
-- Concept 2: dựa trên game mạnh nhất trong "games" hoặc một cơ chế trong "openLanes", thêm một biến tấu để khác biệt với các studio đang làm.
+- Concept 2: dựa trên một hướng lai trong "crossovers" (cơ chế puzzle đem sang thể loại khác) hoặc game mạnh nhất trong "games"/"openLanes", thêm một biến tấu để khác biệt.
 Nếu có "playerComplaints" hoặc lời chê trong "signals", hãy dùng nó làm điểm khác biệt (ví dụ người chơi ghét quảng cáo ép buộc → thiết kế quảng cáo tự nguyện).
 Ràng buộc: màn hình dọc, điều khiển 1 ngón, có 2 vòng lặp (core + meta), một người làm được bản chơi thử trong 2 tuần. Không chọn cơ chế trong "avoid".
 Mỗi trường viết tiếng Việt, tối đa 25 từ, cụ thể (người chơi làm gì, nhận gì), không chung chung.
@@ -164,11 +231,9 @@ ${JSON.stringify(data)}`;
 
 function todo(b) {
   const t = [];
-  const g = b.games[0];
-  if (g) t.push(`Tải ${g.title} chơi 15 phút. Ghi lại: core loop, meta loop, màn mấy bắt đầu khó, bao lâu thì hiện quảng cáo.`);
-  const withAds = b.games.find((x) => x.ads >= 3);
+  if (b.daily.length) t.push(`Chơi ${b.daily.length} game gợi ý hôm nay, mỗi game 10–15 phút, ghi lại theo câu hỏi kèm theo từng game (lưu vào Sổ ý tưởng nếu thấy hay).`);
+  const withAds = [...b.daily, ...b.games].find((x) => x.ads >= 3);
   if (withAds) t.push(`Xem quảng cáo của ${withAds.title} (tab Quảng cáo trên web): họ bán cảm giác gì trong 3 giây đầu?`);
-  else if (b.games[1]) t.push(`Chơi thử thêm ${b.games[1].title} và so với game đầu: game nào giữ chân bạn lâu hơn, vì sao?`);
   const c = b.concepts[0];
   if (c) t.push(`Phác concept "${c.name}" trên giấy (1 màn chơi + 1 nâng cấp meta) rồi quyết định có prototype tuần này không.`);
   return t;
@@ -182,14 +247,19 @@ const escH = (x) => String(x ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<
 export function briefTelegram(b, site) {
   const L = [];
   L.push(`<b>Chart Tracker – ${b.date.split('-').reverse().join('/')}</b>`, '<i>Lọc cho: game dọc, 1 ngón, 2 vòng lặp, làm một mình</i>');
-  if (b.games.length) {
-    L.push('', '<b>🎮 Game nên chơi thử hôm nay</b>');
-    b.games.forEach((g, i) => {
-      L.push(`${i + 1}. <a href="${escH(g.url)}">${escH(g.title)}</a> – ${escH(g.dev)} (${g.storeName})`);
-      L.push(`   ${LANE_ICON[g.lane] || '⚪'} ${escH(g.mechName)} · ra mắt ${g.age} ngày${g.speed ? ` · ${escH(g.speed)}` : ''}`);
-      L.push(`   Vì sao: ${escH(g.why.join('; '))}`);
+  if (b.daily?.length) {
+    L.push('', '<b>🎯 3 game chơi thử hôm nay</b>');
+    b.daily.forEach((g, i) => {
+      L.push(`${i + 1}. <b>${escH(g.label)}</b>: ${g.url ? `<a href="${escH(g.url)}">${escH(g.title)}</a>` : escH(g.title)} – ${escH(g.dev || '')} (${g.storeName})`);
+      L.push(`   ${escH(g.reason)}`);
       if (g.pain) L.push(`   ⚠️ ${escH(g.pain)}`);
+      L.push(`   👉 ${escH(g.focus)}`);
     });
+  }
+  if (b.games.length) L.push('', `<b>📈 Game mới tăng mạnh:</b> ${b.games.map((g) => `${escH(g.title)} (${LANE_ICON[g.lane] || '⚪'} ${escH(g.mechName.split(' (')[0])})`).join(', ')}`);
+  if (b.crossovers?.length) {
+    L.push('', '<b>🧬 Hướng lai thể loại đáng chú ý</b>');
+    for (const c of b.crossovers) L.push(`• <b>${escH(c.label)}</b>: ${escH(c.reason)}${c.examples.length ? ` (vd: ${escH(c.examples.join(', '))})` : ''}`);
   }
   const lanePart = (key, title) => {
     const xs = b.lanes[key]; if (!xs.length) return;
@@ -219,8 +289,14 @@ export function briefTelegram(b, site) {
 
 export function briefMarkdown(b) {
   const L = ['## Bản tin hành động (đã lọc theo hồ sơ dev)', ''];
+  if (b.daily?.length) {
+    L.push('### 3 game chơi thử hôm nay');
+    b.daily.forEach((g, i) => L.push(`${i + 1}. **${g.label}: ${g.title}** – ${g.dev || ''} (${g.storeName}). ${g.reason}.${g.pain ? ` Lưu ý: ${g.pain}.` : ''} Khi chơi: ${g.focus} ${g.url || ''}`));
+    L.push('');
+  }
+  if (b.crossovers?.length) L.push('### Hướng lai thể loại đáng chú ý', ...b.crossovers.map((c) => `- **${c.label}**: ${c.reason}${c.examples.length ? ` (vd: ${c.examples.join(', ')})` : ''}`), '');
   if (b.games.length) {
-    L.push('### Game nên chơi thử hôm nay');
+    L.push('### Game mới tăng mạnh (đúng hồ sơ)');
     b.games.forEach((g, i) => L.push(`${i + 1}. **${g.title}** – ${g.dev} (${g.storeName}) – ${g.mechName} [${LANE_TEXT[g.lane] || 'chưa phân làn'}], ra mắt ${g.age} ngày${g.speed ? `, ${g.speed}` : ''}. Vì sao: ${g.why.join('; ')}.${g.pain ? ` Lưu ý: ${g.pain}.` : ''} ${g.url}`));
     L.push('');
   }

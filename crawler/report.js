@@ -6,6 +6,7 @@ import { readJSON, writeJSON, log, daysBetween } from './lib.js';
 import { askAI, aiEnabled, aiName, aiError } from './ai.js';
 import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
 import { buildBrief, briefMarkdown, BIG_PUBS, fitOf } from './brief.js';
+import { buildGenreMarket } from './genremarket.js';
 
 const STORE = { gplay: 'Google Play', ios: 'App Store' };
 const CC = Object.fromEntries(COUNTRIES.map((c) => [c.code, c.name]));
@@ -21,6 +22,7 @@ const mech = (key, title) => [...new Set([...mechanicsOf(title), ...(AIM[key] ||
 async function chartSignals(apps) {
   const per = Object.fromEntries(MECHANICS.map((m) => [m.key, { charted: new Map(), top100Now: new Set(), top100Week: new Set(), climbers: [], newTop50: 0, pubs: new Set(), bigPubs: new Set() }]));
   const multi = {};
+  const info = {}; // key -> { best:{rank,ck,cc}, cats:Set, t100:boolean, t100w:boolean, us100:boolean }
   let latest = null, weekDate = null, prevDate = null, days = 0;
   for (const c of COUNTRIES) {
     const h = await readJSON(`history/${c.code}.json`, null);
@@ -32,6 +34,17 @@ async function chartSignals(apps) {
     for (const [ck, chart] of Object.entries(h.charts)) {
       for (const [k, arr] of Object.entries(chart)) {
         const a = apps[k]; if (!a || a.ng) continue;
+        {
+          const now0 = arr[i] || 0, wk0 = w >= 0 ? arr[w] || 0 : 0;
+          const o = (info[k] ||= { best: null, cats: new Set(), t100: false, t100w: false, us100: false });
+          const cat = ck.split('.')[1];
+          if (now0) {
+            if (cat && cat !== 'all') o.cats.add(cat);
+            if (!o.best || now0 < o.best.rank) o.best = { rank: now0, ck, cc: c.code };
+            if (now0 <= 100) { o.t100 = true; if (c.code === 'us') o.us100 = true; }
+          }
+          if (wk0 && wk0 <= 100) o.t100w = true;
+        }
         const ms = (a._m ||= mech(k, a.t));
         if (!ms.length && !(c.code === 'us')) continue;
         const now = arr[i] || 0, prev = p >= 0 ? arr[p] || 0 : 0, week = w >= 0 ? arr[w] || 0 : 0;
@@ -52,7 +65,7 @@ async function chartSignals(apps) {
       }
     }
   }
-  return { per, multi, latest, prevDate, weekDate, days };
+  return { per, multi, info, latest, prevDate, weekDate, days };
 }
 
 function norm(values) { const mx = Math.max(...values, 0); return values.map((v) => (mx > 0 ? v / mx : 0)); }
@@ -94,7 +107,7 @@ export async function buildReport(date) {
   const pubs = await readJSON('publishers.json', { newApps: [] });
   AIM = await readJSON('ai-mechanics.json', {});
 
-  const { per, multi, latest, prevDate, weekDate, days } = await chartSignals(apps);
+  const { per, multi, info, latest, prevDate, weekDate, days } = await chartSignals(apps);
   const rows = MECHANICS.map((m) => {
     const s = per[m.key];
     const newG = ng.items.filter((x) => mech(x.key, x.title).includes(m.key));
@@ -194,9 +207,13 @@ export async function buildReport(date) {
   for (const [k, a] of Object.entries(apps)) { if (a.ng) continue; const f = fitOf({ key: k, title: a.t, dev: a.d, genre: a.gn }, mech); if (f.fit) fitMap[k] = f.mechs; }
   for (const x of ng.items || []) { if (fitMap[x.key]) continue; const f = fitOf({ key: x.key, title: x.title, dev: x.dev, genre: x.genre }, mech); if (f.fit) fitMap[x.key] = f.mechs; }
   await writeJSON('fit.json', fitMap);
+  // phân loại thống nhất 2 cấp (thể loại → cơ chế) cho mọi tab, thị trường theo thể loại, ma trận lai
+  const gm = buildGenreMarket({ apps, ng, ads, cn, steam, info, mechOf: mech, fitMap });
+  await writeJSON('tags.json', { defs: gm.defs, steam: gm.steamG, items: Object.fromEntries(Object.entries(gm.tags).map(([k, t]) => [k, t.s.length ? t : { g: t.g, m: t.m, f: t.f }])) });
+  Object.assign(report, { genres: gm.genres, matrix: gm.matrix, crossovers: gm.crossovers });
   const profile = getProfile();
   try {
-    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews: await readJSON('reviews.json', {}) });
+    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews: await readJSON('reviews.json', {}), tags: gm.tags, info, crossovers: gm.crossovers });
   } catch (e) { log('  ✗ Bản tin hành động:', e.message); }
   report.ai = await aiNarrative(report);
   const mh = await readJSON('reports/mechanics-history.json', { dates: [], series: {} });

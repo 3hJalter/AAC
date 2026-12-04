@@ -58,7 +58,7 @@ async function iosDetails(date, apps) {
         if (!a) continue;
         a.rel = r.releaseDate?.slice(0, 10) || a.rel;
         a.sc = r.averageUserRating ? Math.round(r.averageUserRating * 100) / 100 : a.sc;
-        a.rv = r.userRatingCount; a.gn = r.primaryGenreName; a.sm = (r.description || '').replace(/\s+/g, ' ').slice(0, 180);
+        a.rv = r.userRatingCount; a.gn = r.primaryGenreName; a.gs = (r.genres || []).filter((x) => x && x !== "Games").slice(0, 4); a.sm = (r.description || '').replace(/\s+/g, ' ').slice(0, 180);
         a.ng = r.genreIds && !r.genreIds.includes('6014') ? 1 : undefined;
         a.d = r.sellerName || r.artistName || a.d; a.di = r.artistId ? String(r.artistId) : a.di;
         a.upd = date;
