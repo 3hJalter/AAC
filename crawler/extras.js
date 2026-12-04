@@ -2,6 +2,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import { NEWS_FEEDS, VIDEO_KEYWORDS } from './config.js';
 import { fetchText, fetchJSON, readJSON, writeJSON, log, daysBetween, normTitle } from './lib.js';
+import { askJSON, aiEnabled, aiError } from './ai.js';
 
 /* ---------------- Tin ngành ---------------- */
 const NEWS_TAGS = [
@@ -25,6 +26,7 @@ export async function crawlNews(date, apps, chart) {
   const parser = new XMLParser({ ignoreAttributes: false });
   const old = await readJSON('news.json', { items: [] });
   const items = new Map(old.items.map((i) => [i.link, i]));
+  const status = {};
   for (const f of NEWS_FEEDS) {
     try {
       const xml = parser.parse(await fetchText(f.url, { timeout: 20000 }, 2));
@@ -41,8 +43,10 @@ export async function crawlNews(date, apps, chart) {
         if (!items.has(link)) items.set(link, { title, link, source: f.name, date: isNaN(pub) ? date : pub.toISOString().slice(0, 10), desc, tags });
       }
       log(`  ✓ tin: ${f.name}`);
+      status[f.name] = 'ok';
     } catch (e) {
       log(`  ✗ tin: ${f.name}: ${e.message}`);
+      status[f.name] = e.message.slice(0, 160);
     }
   }
   const list = [...items.values()].filter((i) => daysBetween(i.date, date) <= 60)
@@ -63,7 +67,22 @@ export async function crawlNews(date, apps, chart) {
     it.games = [...hits.values()].slice(0, 4).map((n) => ({ key: n.key, title: apps[n.key].t, rank: n.rank, delta: n.delta }));
     it.isData = it.tags.includes('Số liệu');
   }
-  await writeJSON('news.json', { updated: date, items: list, matched: list.filter((x) => x.games.length).length });
+  // AI chọn và tóm tắt 5 tin đáng đọc nhất trong 2 ngày
+  let aiDigest = null;
+  if (aiEnabled()) {
+    const recent = list.filter((x) => daysBetween(x.date, date) <= 2).slice(0, 60);
+    if (recent.length) {
+      try {
+        const r = await askJSON(`Bạn là biên tập viên tin ngành game mobile. Từ danh sách tin dưới đây, chọn 5 tin hữu ích nhất cho một nhà phát triển game indie làm game mobile casual/puzzle, rồi tóm tắt mỗi tin 1–2 câu tiếng Việt và nói vì sao đáng đọc.
+Trả về JSON: [{"i": số thứ tự tin, "summary": "...", "why": "..."}]
+TIN:
+${recent.map((x, i) => `${i}. [${x.source}] ${x.title} — ${x.desc.slice(0, 200)}`).join('\n')}`, { maxTokens: 1500 });
+        aiDigest = (Array.isArray(r?.data) ? r.data : []).filter((d) => recent[d.i]).slice(0, 5)
+          .map((d) => ({ title: recent[d.i].title, link: recent[d.i].link, source: recent[d.i].source, date: recent[d.i].date, summary: d.summary, why: d.why }));
+      } catch (e) { aiDigest = { error: aiError(e) }; }
+    }
+  }
+  await writeJSON('news.json', { updated: date, items: list, matched: list.filter((x) => x.games.length).length, status, aiDigest });
   return list.length;
 }
 

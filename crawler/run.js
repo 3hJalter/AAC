@@ -1,5 +1,5 @@
 // Điểm vào: node crawler/run.js [phần,phần...]   (chạy mỗi ngày bằng GitHub Actions)
-// Các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, report
+// Các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, reviews, aimech, icons, report, notify
 import { COUNTRIES, STORES, CATEGORIES, COLLECTIONS, NEW_GAME_DAYS } from './config.js';
 import { today, readJSON, writeJSON, log, daysBetween, chartIndex } from './lib.js';
 import { crawlCharts } from './charts.js';
@@ -12,6 +12,13 @@ import { crawlPlayables } from './playables.js';
 import { crawlChina } from './china.js';
 import { crawlSteam } from './steam.js';
 import { buildReport } from './report.js';
+import { classifyMechanics } from './aimech.js';
+import { crawlReviews } from './reviews.js';
+import { cacheIcons } from './icons.js';
+import { playableExtras } from './plthumbs.js';
+import { buildHealth } from './health.js';
+import { sendNotifications } from './notify.js';
+import fs from 'node:fs/promises';
 
 const only = (process.argv[2] || '').split(',').filter(Boolean);
 const want = (k) => !only.length || only.includes(k);
@@ -60,7 +67,7 @@ async function main() {
 
   // các phần độc lập chạy song song theo nhóm để tiết kiệm thời gian
   const group1 = [];
-  if (want('newgames')) group1.push(step('newgames', () => crawlNewGames(date, apps)));
+  if (want('newgames')) group1.push(step('newgames', () => crawlNewGames(date, apps, chart)));
   if (want('publishers')) group1.push(step('publishers', () => crawlPublishers(date, apps, chart)));
   if (want('china')) group1.push(step('china', () => crawlChina(date)));
   if (want('steam')) group1.push(step('steam', () => crawlSteam(date)));
@@ -71,6 +78,16 @@ async function main() {
   if (want('playables')) group2.push(step('playables', () => crawlPlayables(date, apps, chart)));
   if (want('videos')) group2.push(step('videos', () => crawlVideos(date, titles)));
   errors.push(...(await Promise.all(group2)));
+  const group3 = [];
+  if (want('reviews')) group3.push(step('reviews', () => crawlReviews(date, apps, chart)));
+  if (want('aimech')) group3.push(step('aimech', () => classifyMechanics(apps, chart)));
+  if (want('playables')) group3.push(step('playable-extras', () => playableExtras()));
+  errors.push(...(await Promise.all(group3)));
+  if (want('icons')) errors.push(await step('icons', () => cacheIcons()));
+  // chép cấu hình cần cho giao diện
+  for (const f of ['watchlist', 'profile', 'publishers']) {
+    try { await writeJSON(`config-${f}.json`, JSON.parse(await fs.readFile(`config/${f}.json`, 'utf8'))); } catch { /* không có */ }
+  }
   if (want('report')) errors.push(await step('report', () => buildReport(date)));
 
   const old = await readJSON('meta.json', {});
@@ -82,9 +99,11 @@ async function main() {
     lastRun: want('charts') ? { started, finished: new Date().toISOString(), ...charts, errors: charts.errors.slice(0, 20) } : old.lastRun,
     sectionErrors: errors.filter(Boolean),
     repo: process.env.GITHUB_REPOSITORY || old.repo || null,
-    features: { meta: !!process.env.META_TOKEN || !!old.features?.meta, videos: !!process.env.YT_API_KEY || !!old.features?.videos, ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY) },
+    features: { meta: !!process.env.META_TOKEN || !!old.features?.meta, videos: !!process.env.YT_API_KEY || !!old.features?.videos, ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY), telegram: !!process.env.TELEGRAM_BOT_TOKEN, email: !!process.env.SMTP_HOST },
   };
   await writeJSON('meta.json', meta);
+  await step('health', () => buildHealth(date));
+  if (want('notify')) await step('notify', () => sendNotifications(date));
   log(`Xong. Bảng OK ${charts.ok}, lỗi ${charts.failed}. Phần lỗi: ${meta.sectionErrors.length}`);
   if (want('charts') && charts.ok === 0) process.exit(1);
 }

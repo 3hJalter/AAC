@@ -1,19 +1,158 @@
 [
-  { "seed": "ABI Games", "gplay": ["ABI GAMES PTE. LTD."], "ios": ["1447943052", "1743349083"] },
-  { "seed": "Century Games", "gplay": ["Century Games Innovation Pte. Ltd.", "Century Games PTE. LTD."], "ios": ["1540548141", "1876134518"] },
-  { "seed": "CrazyLabs", "gplay": ["CrazyLabs LTD"], "ios": ["721307559"] },
-  { "seed": "Dream Games", "gplay": ["Dream Games, Ltd."], "ios": ["1482155846"] },
-  { "seed": "Easybrain", "gplay": ["Easybrain"], "ios": ["1190815537"] },
-  { "seed": "Grand Games", "gplay": ["Grand Games A.Ş."], "ios": ["1742757639"] },
-  { "seed": "Homa", "gplay": ["Homa"], "ios": ["1508492426"] },
-  { "seed": "Learnings (Oakever Games)", "gplay": ["Oakever Games"], "ios": ["1658671470"] },
-  { "seed": "Lion Studios", "gplay": ["Lion Studios", "Lion Studios Plus"], "ios": ["1362220666", "1610194568"] },
-  { "seed": "Lumi Games", "gplay": ["Lumi Games"], "ios": ["1770725599"] },
-  { "seed": "Miniclip", "gplay": ["Miniclip.com"], "ios": ["337457683"] },
-  { "seed": "Nebula Studio", "gplay": ["Nebula  Studio"], "ios": [] },
-  { "seed": "Peak", "gplay": ["Peak"], "ios": ["476160947"] },
-  { "seed": "Rollic Games", "gplay": ["Rollic Games"], "ios": ["1452111779"] },
-  { "seed": "SayGames", "gplay": ["SayGames Ltd"], "ios": ["1551847165"] },
-  { "seed": "Supersonic", "gplay": ["Supersonic Studios LTD"], "ios": ["1499845738"] },
-  { "seed": "Voodoo", "gplay": ["VOODOO"], "ios": ["714804730"] }
+  {
+    "seed": "ABI Games",
+    "gplay": [
+      "ABI GAMES PTE. LTD."
+    ],
+    "ios": [
+      "1447943052",
+      "1743349083"
+    ]
+  },
+  {
+    "seed": "Century Games",
+    "gplay": [
+      "Century Games Innovation Pte. Ltd.",
+      "Century Games PTE. LTD."
+    ],
+    "ios": [
+      "1540548141",
+      "1876134518"
+    ]
+  },
+  {
+    "seed": "CrazyLabs",
+    "gplay": [
+      "CrazyLabs LTD"
+    ],
+    "ios": [
+      "721307559"
+    ]
+  },
+  {
+    "seed": "Dream Games",
+    "gplay": [
+      "Dream Games, Ltd."
+    ],
+    "ios": [
+      "1482155846"
+    ]
+  },
+  {
+    "seed": "Easybrain",
+    "gplay": [
+      "Easybrain"
+    ],
+    "ios": [
+      "1190815537"
+    ]
+  },
+  {
+    "seed": "Grand Games",
+    "gplay": [
+      "Grand Games A.Ş."
+    ],
+    "ios": [
+      "1742757639"
+    ]
+  },
+  {
+    "seed": "Homa",
+    "gplay": [
+      "Homa"
+    ],
+    "ios": [
+      "1508492426"
+    ]
+  },
+  {
+    "seed": "Learnings (Oakever Games)",
+    "gplay": [
+      "Oakever Games"
+    ],
+    "ios": [
+      "1658671470"
+    ]
+  },
+  {
+    "seed": "Lion Studios",
+    "gplay": [
+      "Lion Studios",
+      "Lion Studios Plus"
+    ],
+    "ios": [
+      "1362220666",
+      "1610194568"
+    ]
+  },
+  {
+    "seed": "Lumi Games",
+    "gplay": [
+      "Lumi Games"
+    ],
+    "ios": [
+      "1770725599"
+    ]
+  },
+  {
+    "seed": "Miniclip",
+    "gplay": [
+      "Miniclip.com"
+    ],
+    "ios": [
+      "337457683"
+    ]
+  },
+  {
+    "seed": "Nebula Studio",
+    "gplay": [
+      "Nebula  Studio"
+    ],
+    "ios": []
+  },
+  {
+    "seed": "Peak",
+    "gplay": [
+      "Peak"
+    ],
+    "ios": [
+      "476160947"
+    ]
+  },
+  {
+    "seed": "Rollic Games",
+    "gplay": [
+      "Rollic Games"
+    ],
+    "ios": [
+      "1452111779"
+    ]
+  },
+  {
+    "seed": "SayGames",
+    "gplay": [
+      "SayGames Ltd"
+    ],
+    "ios": [
+      "1551847165"
+    ]
+  },
+  {
+    "seed": "Supersonic",
+    "gplay": [
+      "Supersonic Studios LTD"
+    ],
+    "ios": [
+      "1499845738"
+    ]
+  },
+  {
+    "seed": "Voodoo",
+    "gplay": [
+      "VOODOO"
+    ],
+    "ios": [
+      "714804730"
+    ]
+  }
 ]

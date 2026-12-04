@@ -33,6 +33,36 @@ Kiểu game (Sort/Tidy, Screw, Tile match, Merge…) được **đoán theo tên
 
 Mở một game bất kỳ → bấm **"+ Theo dõi nhà phát hành"**. Nút này mở một issue GitHub đã điền sẵn tiêu đề; bấm *Submit* là workflow `follow.yml` tự thêm vào `config/publishers.json` và đóng issue (chỉ chủ repo mới thêm được). Lần lấy đầu tiên của một tài khoản chỉ ghi nhận danh sách gốc; game ra sau đó mới được tính là "mới". Cũng có thể sửa tay `config/publishers.json`.
 
+## Các công cụ (bản mở rộng)
+
+Menu chia 7 nhóm: **Trang chủ** (dashboard) · **Thị trường** (Tổng quan, Tóm tắt, Bảng xếp hạng, Cơ chế gameplay) · **Game mới** (Game mới, Nhà phát hành) · **Đối thủ** (Đang theo dõi, So sánh, Đánh giá người chơi) · **Quảng cáo** (Quảng cáo, Playable) · **Quốc tế** (Trung Quốc, Steam) · **Báo cáo** (Báo cáo & đề xuất, Sổ ý tưởng, Tin ngành, Tình trạng nguồn).
+
+- **Theo dõi game**: mở một game → "☆ Theo dõi game" (lưu trên trình duyệt). Bấm thêm "🔔 Nhận cảnh báo" để lưu vào `config/watchlist.json` (qua issue, giống theo dõi NPH) → có cảnh báo hằng ngày khi game tăng/giảm hạng, vào/rời bảng.
+- **So sánh**: "⇄ So sánh" tối đa 3 game: hạng, rating, lượt cài, đánh giá mới/ngày, ước lượng lượt tải/ngày (thô), quảng cáo, người chơi nói gì, biểu đồ hạng.
+- **Đánh giá người chơi**: crawler lấy review mới của game đang theo dõi, game tăng hạng mạnh và game mới nóng (làm mới mỗi 3 ngày). Có key AI thì tóm tắt thích / chê / mong muốn / cơ hội cho game cạnh tranh.
+- **Cơ chế gameplay**: trang chi tiết từng cơ chế: xu hướng theo ngày, game tiêu biểu, game mới, quảng cáo, playable.
+- **Cá nhân hoá đề xuất**: trong Báo cáo → "⚙ Hồ sơ của bạn" (khả năng art, 2D/3D, thời gian prototype, cơ chế thích / ẩn). Lưu trên trình duyệt.
+- **Sổ ý tưởng**: lưu concept từ báo cáo, ghi core/meta loop, trạng thái (ý tưởng → prototype → test → làm tiếp / bỏ), xuất/nhập JSON. Lưu trên trình duyệt, nên xuất JSON để sao lưu.
+- **Tình trạng nguồn**: từng nguồn ổn hay lỗi, số ngày lỗi liên tiếp.
+- **AI (tuỳ chọn, `GEMINI_API_KEY` miễn phí)**: nhận định báo cáo, phân loại cơ chế chính xác hơn (đọc mô tả store), tóm tắt review, chọn 5 tin nên đọc.
+- Icon game được lưu về dữ liệu (không phụ thuộc link store); playable chưa có ảnh được chụp tự động.
+- Giao diện sáng / tối (nút 🌓), dùng được trên điện thoại.
+
+### Thông báo hằng ngày (Telegram / email)
+
+Mỗi sáng sau khi crawl xong: điểm nổi bật, top 3 đề xuất, game đang theo dõi tăng/giảm hạng, NPH theo dõi vừa ra game, cơ chế đang ghim (`config/profile.json` → `pins`), nguồn lỗi từ 2 ngày liền.
+
+**Telegram** (khuyên dùng):
+1. Trong Telegram, nhắn **@BotFather** → `/newbot` → đặt tên → nhận **token**.
+2. Nhắn một tin bất kỳ cho bot vừa tạo, rồi mở `https://api.telegram.org/bot<TOKEN>/getUpdates` trên trình duyệt, tìm `"chat":{"id": ...}` → đó là **chat id**.
+3. Thêm secret `TELEGRAM_BOT_TOKEN` và `TELEGRAM_CHAT_ID`.
+
+**Email** (ví dụ Gmail): bật xác minh 2 bước → tạo **App password** (myaccount.google.com/apppasswords) → thêm secret `SMTP_HOST` = `smtp.gmail.com`, `SMTP_PORT` = `465`, `SMTP_USER` = địa chỉ Gmail, `SMTP_PASS` = app password, `MAIL_TO` = email nhận.
+
+### Ước lượng lượt tải
+
+"≈ Lượt tải/ngày" = số đánh giá mới mỗi ngày × tỉ lệ lượt cài / đánh giá (trung vị của các game Google Play trong dữ liệu). Chỉ là ước lượng thô để so sánh tương đối, không thay được số liệu của công cụ trả phí. Doanh thu không ước lượng vì không có dữ liệu nền đáng tin.
+
 ## Cài đặt (khoảng 5 phút)
 
 1. Tạo repo mới trên GitHub (public để dùng Pages miễn phí) và đẩy toàn bộ thư mục này lên nhánh `main`.
@@ -76,7 +106,7 @@ npm run build    # gộp site/ + data/ vào dist/
 npx serve dist   # mở http://localhost:3000
 ```
 
-Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Google Play/App Store). Chỉ chạy một phần: `node crawler/run.js news,steam,china` (các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos).
+Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Google Play/App Store). Chỉ chạy một phần: `node crawler/run.js news,steam,china` (các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, reviews, aimech, icons, report, notify).
 
 ## Tuỳ chỉnh
 
@@ -88,9 +118,10 @@ Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Googl
 ## Cấu trúc
 
 ```
-crawler/   run.js (điểm vào) · charts.js · details.js · newgames.js · publishers.js · ads.js · playables.js
-           china.js · steam.js · extras.js (tin, video) · follow.js · config.js · mock.js · build.js
-config/    publishers.json (danh sách nhà phát hành theo dõi)
+crawler/   run.js (điểm vào) · charts.js · details.js · newgames.js · publishers.js · ads.js · playables.js · plthumbs.js
+           china.js · steam.js · extras.js (tin, video) · reviews.js · aimech.js · ai.js · report.js · mechanics.js
+           icons.js · health.js · notify.js · follow.js · config.js · mock.js · build.js
+config/    publishers.json (NPH theo dõi) · watchlist.json (game theo dõi) · profile.json (cơ chế ghim cho cảnh báo)
 site/      index.html · app.js · genre.js · style.css   (giao diện tĩnh, không cần build)
 data/      meta.json · apps.json · history/<quốc gia>.json · news/steam/china/ads/videos.json
 ```

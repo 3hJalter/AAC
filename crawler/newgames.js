@@ -1,7 +1,7 @@
 // Tìm game MỚI PHÁT HÀNH trên từng store theo từ khoá thể loại (Mỹ) + "game tương tự" của Google Play.
 // Bắt được game trước khi lên chart. Phát hiện "kiểu game đang bị clone".
 import gplay from 'google-play-scraper';
-import { NEW_GAME_DAYS, NEWGAME_TERMS, NEWGAME_MAX_DETAILS, NEWGAME_SIMILAR } from './config.js';
+import { NEW_GAME_DAYS, NEWGAME_TERMS, NEWGAME_MAX_DETAILS, NEWGAME_SIMILAR, NEWGAME_COUNTRIES_IOS, NEWGAME_COUNTRIES_GPLAY, NEWGAME_RISING_DEVS } from './config.js';
 import { fetchJSON, readJSON, writeJSON, pool, log, daysBetween, coreTitle } from './lib.js';
 
 const DAY = 86400e3;
@@ -14,43 +14,56 @@ function pushStat(e, date, installs, ratings) {
   if (st.length > 30) st.splice(0, st.length - 30);
 }
 
-async function iosSearch(term) {
-  const j = await fetchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&country=us&limit=200`);
+async function iosSearch(term, cc = 'us') {
+  const j = await fetchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&country=${cc}&limit=200`);
   return (j.results || []).filter((r) => (r.genreIds || []).includes('6014'));
 }
 
-export async function crawlNewGames(date, apps) {
+export async function crawlNewGames(date, apps, chart) {
   const cache = await readJSON('newgames-cache.json', {}); // key -> {rel,t,d,...}; game cũ chỉ giữ {old:1}
   const cutoff = isoDay(Date.parse(date) - NEW_GAME_DAYS * DAY);
   const found = {}; // key -> term
   const errors = [];
 
   // ---------- App Store: iTunes Search API trả luôn ngày phát hành ----------
-  await pool(NEWGAME_TERMS, 3, async (term) => {
+  const iosJobs = NEWGAME_COUNTRIES_IOS.flatMap((cc, ci) => (ci === 0 ? NEWGAME_TERMS : NEWGAME_TERMS.slice(0, 25)).map((term) => ({ term, cc })));
+  await pool(iosJobs, 3, async ({ term, cc }) => {
+    const via = cc === 'us' ? term : `${term} (${cc.toUpperCase()})`;
     try {
-      for (const r of await iosSearch(term)) {
+      for (const r of await iosSearch(term, cc)) {
         const rel = r.releaseDate?.slice(0, 10);
         const key = `ios:${r.trackId}`;
         if (!rel || rel < cutoff) { cache[key] = { old: 1 }; continue; }
-        const e = (cache[key] ||= { first: date, found: term });
+        const e = (cache[key] ||= { first: date, found: via });
         Object.assign(e, {
           t: r.trackName, d: r.sellerName || r.artistName, di: String(r.artistId || ''), i: r.artworkUrl100, u: r.trackViewUrl?.split('?')[0],
           g: (r.genres || []).filter((x) => x !== 'Games').join(', '), rel, sc: r.averageUserRating || 0, rv: r.userRatingCount || 0, last: date,
         });
         pushStat(e, date, null, e.rv);
-        found[key] ||= term;
+        found[key] ||= via;
       }
-    } catch (err) { errors.push(`iOS "${term}": ${err.message}`); }
+    } catch (err) { errors.push(`iOS "${term}" ${cc}: ${err.message.slice(0, 80)}`); }
   });
   log(`  Game mới App Store: ${Object.keys(found).length}`);
 
   // ---------- Google Play: search (không có ngày phát hành) -> lấy chi tiết app chưa biết ----------
   const gIds = {};
-  await pool(NEWGAME_TERMS, 3, async (term) => {
+  const gJobs = NEWGAME_COUNTRIES_GPLAY.flatMap((cc, ci) => (ci === 0 ? NEWGAME_TERMS : NEWGAME_TERMS.slice(0, 20)).map((term) => ({ term, cc })));
+  await pool(gJobs, 3, async ({ term, cc }) => {
     try {
-      const res = await gplay.search({ term, num: 120, country: 'us', lang: 'en' });
-      for (const r of res) gIds[r.appId] ||= term;
-    } catch (err) { errors.push(`gplay "${term}": ${err.message}`); }
+      const res = await gplay.search({ term, num: cc === 'us' ? 120 : 60, country: cc, lang: 'en' });
+      for (const r of res) gIds[r.appId] ||= cc === 'us' ? term : `${term} (${cc.toUpperCase()})`;
+    } catch (err) { errors.push(`gplay "${term}" ${cc}: ${err.message.slice(0, 80)}`); }
+  });
+  // nhà phát hành đang lên: studio có game tăng mạnh trên chart -> xem họ vừa ra game gì
+  const risingDevs = new Map();
+  for (const e of Object.values(chart?.byKey || {}).filter((e) => (e.delta ?? 0) >= 10 && e.key.startsWith('gplay:')).sort((a, b) => b.delta - a.delta)) {
+    const a = apps[e.key];
+    if (a?.di && !risingDevs.has(a.di)) risingDevs.set(a.di, a.d || a.di);
+    if (risingDevs.size >= NEWGAME_RISING_DEVS) break;
+  }
+  await pool([...risingDevs.entries()], 3, async ([devId, name]) => {
+    try { for (const r of await gplay.developer({ devId, num: 60, country: 'us', lang: 'en' })) gIds[r.appId] ||= `NPH đang lên: ${name}`; } catch { /* bỏ qua */ }
   });
   async function gDetail(appId, term) {
     const key = `gplay:${appId}`;

@@ -1,7 +1,7 @@
-name: Theo dõi nhà phát hành
+name: Theo dõi nhà phát hành / game
 
-# Nút "Theo dõi nhà phát hành" trên web mở một issue có tiêu đề "[follow] store:devId | Tên".
-# Workflow này cập nhật config/publishers.json rồi đóng issue. Chỉ chủ repo mới thêm được.
+# Nút "Theo dõi nhà phát hành" / "Theo dõi game" trên web mở một issue có tiêu đề "[follow] ..." / "[watch] ...".
+# Workflow này cập nhật config/publishers.json hoặc config/watchlist.json rồi đóng issue. Chỉ chủ repo mới thêm được.
 on:
   issues:
     types: [opened]
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   follow:
-    if: startsWith(github.event.issue.title, '[follow]') || startsWith(github.event.issue.title, '[unfollow]')
+    if: startsWith(github.event.issue.title, '[follow]') || startsWith(github.event.issue.title, '[unfollow]') || startsWith(github.event.issue.title, '[watch]') || startsWith(github.event.issue.title, '[unwatch]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -55,6 +55,9 @@ export const NEWGAME_TERMS = [
   'coloring game', 'hidden objects', 'find differences', 'word puzzle', 'crossword', 'sudoku', 'number match', 'brain test',
   'draw puzzle', 'connect lines', 'pin pull', 'escape room', 'idle game', 'tycoon simulator', 'survival', 'shooter',
 ];
+export const NEWGAME_COUNTRIES_IOS = ['us', 'ph', 'ca', 'au'];   // nước đầu quét đủ từ khoá; các nước sau (thường dùng để soft-launch) quét 25 từ khoá đầu
+export const NEWGAME_COUNTRIES_GPLAY = ['us', 'ph', 'ca'];      // tương tự, các nước sau quét 20 từ khoá đầu
+export const NEWGAME_RISING_DEVS = 15;                          // số NPH đang lên (có game tăng hạng mạnh) được quét danh sách game
 export const NEWGAME_MAX_DETAILS = 2500; // số lần lấy chi tiết app Google Play tối đa mỗi lần chạy
 export const NEWGAME_SIMILAR = 60;       // số game mới dùng làm gốc để lan "game tương tự"
 

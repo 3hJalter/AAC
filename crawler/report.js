@@ -1,7 +1,8 @@
 // Báo cáo tổng hợp hằng ngày + chấm điểm cơ chế gameplay + đề xuất core gameplay để thử nghiệm.
 // Chạy sau các phần khác (đọc lại dữ liệu đã crawl). Lưu data/reports/<ngày>.json và data/reports/index.json.
 import { COUNTRIES, CATEGORIES, COLLECTIONS, DEV_PROFILE } from './config.js';
-import { readJSON, writeJSON, log, daysBetween, fetchText } from './lib.js';
+import { readJSON, writeJSON, log, daysBetween } from './lib.js';
+import { askAI, aiEnabled, aiName, aiError } from './ai.js';
 import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
 
 const STORE = { gplay: 'Google Play', ios: 'App Store' };
@@ -13,21 +14,24 @@ const BIG_PUBS = /playrix|dream games|king\b|peak|moon active|scopely|supercell|
 
 function idxAtOrBefore(dates, target) { let j = -1; for (let k = dates.length - 1; k >= 0; k--) if (dates[k] <= target) { j = k; break; } return j; }
 
+let AIM = {};
+const mech = (key, title) => [...new Set([...mechanicsOf(title), ...(AIM[key] || [])])];
+
 async function chartSignals(apps) {
   const per = Object.fromEntries(MECHANICS.map((m) => [m.key, { charted: new Map(), top100Now: new Set(), top100Week: new Set(), climbers: [], newTop50: 0, pubs: new Set(), bigPubs: new Set() }]));
   const multi = {};
-  let latest = null, weekDate = null, prevDate = null;
+  let latest = null, weekDate = null, prevDate = null, days = 0;
   for (const c of COUNTRIES) {
     const h = await readJSON(`history/${c.code}.json`, null);
     if (!h?.dates?.length) continue;
     const i = h.dates.length - 1, p = i - 1;
-    latest = h.dates[i]; prevDate = p >= 0 ? h.dates[p] : null;
+    latest = h.dates[i]; prevDate = p >= 0 ? h.dates[p] : null; days = Math.max(days, h.dates.length);
     const w = idxAtOrBefore(h.dates, new Date(Date.parse(latest) - 7 * 864e5).toISOString().slice(0, 10));
     weekDate = w >= 0 ? h.dates[w] : null;
     for (const [ck, chart] of Object.entries(h.charts)) {
       for (const [k, arr] of Object.entries(chart)) {
         const a = apps[k]; if (!a || a.ng) continue;
-        const ms = (a._m ||= mechanicsOf(a.t));
+        const ms = (a._m ||= mech(k, a.t));
         if (!ms.length && !(c.code === 'us')) continue;
         const now = arr[i] || 0, prev = p >= 0 ? arr[p] || 0 : 0, week = w >= 0 ? arr[w] || 0 : 0;
         const isClimb = now && prev && prev - now >= 10, isNew = now && now <= 50 && p >= 0 && !prev;
@@ -47,14 +51,13 @@ async function chartSignals(apps) {
       }
     }
   }
-  return { per, multi, latest, prevDate, weekDate };
+  return { per, multi, latest, prevDate, weekDate, days };
 }
 
 function norm(values) { const mx = Math.max(...values, 0); return values.map((v) => (mx > 0 ? v / mx : 0)); }
 
 async function aiNarrative(report) {
-  const anth = process.env.ANTHROPIC_API_KEY, gem = process.env.GEMINI_API_KEY;
-  if (!anth && !gem) return null;
+  if (!aiEnabled()) return null;
   const compact = {
     date: report.date, profile: DEV_PROFILE,
     highlights: report.highlights.map((h) => h.text.replace(/<[^>]+>/g, '')),
@@ -73,21 +76,10 @@ Chỉ dùng số liệu có trong dữ liệu, không bịa số. Nếu dữ li�
 DỮ LIỆU:
 ${JSON.stringify(compact)}`;
   try {
-    if (anth) {
-      const model = process.env.AI_MODEL || 'claude-sonnet-5-5';
-      const j = JSON.parse(await fetchText('https://api.anthropic.com/v1/messages', {
-        method: 'POST', timeout: 120000, headers: { 'x-api-key': anth, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: 2500, messages: [{ role: 'user', content: prompt }] }),
-      }, 2));
-      return { provider: 'Anthropic', model, text: (j.content || []).map((c) => c.text || '').join('') };
-    }
-    const model = process.env.AI_MODEL || 'gemini-flash-latest';
-    const j = JSON.parse(await fetchText(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gem}`, {
-      method: 'POST', timeout: 120000, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-    }, 2));
-    return { provider: 'Google Gemini', model, text: (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('') };
+    const r = await askAI(prompt, { maxTokens: 3000 });
+    return r ? { provider: r.provider, model: r.model, text: r.text } : null;
   } catch (e) {
-    return { provider: anth ? 'Anthropic' : 'Google Gemini', error: e.message.split(anth || gem || '\u0000').join('***').slice(0, 300) };
+    return { provider: aiName(), error: aiError(e) };
   }
 }
 
@@ -99,14 +91,15 @@ export async function buildReport(date) {
   const steam = await readJSON('steam.json', { boards: {}, games: {} });
   const news = await readJSON('news.json', { items: [] });
   const pubs = await readJSON('publishers.json', { newApps: [] });
+  AIM = await readJSON('ai-mechanics.json', {});
 
-  const { per, multi, latest, prevDate, weekDate } = await chartSignals(apps);
+  const { per, multi, latest, prevDate, weekDate, days } = await chartSignals(apps);
   const rows = MECHANICS.map((m) => {
     const s = per[m.key];
-    const newG = ng.items.filter((x) => mechanicsOf(x.title).includes(m.key));
+    const newG = ng.items.filter((x) => mech(x.key, x.title).includes(m.key));
     const hot = newG.filter((x) => x.momentum >= 75).sort((a, b) => b.momentum - a.momentum);
     const devs = new Set(newG.map((x) => (x.dev || '').toLowerCase())).size;
-    const adItems = (ads.items || []).filter((x) => mechanicsOf(x.gameName || '').includes(m.key));
+    const adItems = (ads.items || []).filter((x) => mech(`${x.store}:${x.appId}`, x.gameName || '').includes(m.key));
     const cnItems = (cn.aggregate || []).slice(0, 150).filter((g) => m.cn?.test(`${g.title} ${(g.tags || []).map((t) => t.zh).join(' ')}`) || PUZZLE_TO_MECH[g.puzzle] === m.key);
     const steamIds = new Set([...(steam.boards?.['puzzle-top']?.ids || []), ...(steam.boards?.['puzzle-new']?.ids || []), ...(steam.boards?.topsellers?.ids || [])]);
     const steamHits = [...steamIds].filter((id) => { const g = steam.games?.[id]; return g && g.tags?.length && m.en.test(`${g.name} ${(g.tags || []).join(' ')}`); }).length;
@@ -119,12 +112,12 @@ export async function buildReport(date) {
     for (const g of cnItems.slice(0, 1)) examples.push({ text: `TQ: ${g.titleVi || g.title} (${g.title}) – hạng tổng hợp #${g.rank}` });
     return {
       key: m.key, name: m.name, hook: m.hook, twists: m.twists, monet: m.monet, feasibility: feasibility(m),
-      build: m.build, control: m.control, portrait: m.portrait, meta: m.meta,
+      build: m.build, control: m.control, portrait: m.portrait, meta: m.meta, art: m.art, threeD: m.threeD, re: m.en.source, reCn: m.cn?.source || null,
       inCharts: s.charted.size, top100: s.top100Now.size, top100Delta: weekDate && weekDate !== latest ? s.top100Now.size - s.top100Week.size : null,
       climbers: climbers.length, newTop50: s.newTop50, presence: charted.reduce((acc, c) => acc + (201 - c.rank) / 200, 0),
       newGames: newG.length, hotNewGames: hot.length, cloneDevs: devs, activeAds: adItems.filter((x) => x.active).length, newAds: adItems.filter((x) => x.isNew).length,
       china: cnItems.length, steam: steamHits, pubs: s.pubs.size, bigPubs: [...s.bigPubs].slice(0, 4), examples,
-      topGames: charted.slice(0, 5).map((c) => ({ key: c.key, title: apps[c.key]?.t, rank: c.rank, chart: chartLabel(c.ck), cc: c.cc })),
+      topGames: charted.slice(0, 15).map((c) => ({ key: c.key, title: apps[c.key]?.t, rank: c.rank, chart: chartLabel(c.ck), cc: c.cc })),
     };
   });
   // chuẩn hoá & điểm
@@ -191,11 +184,25 @@ export async function buildReport(date) {
 
   const report = {
     date, chartDate: latest, prevDate, weekDate, generated: new Date().toISOString(), profile: DEV_PROFILE,
-    historyDays: latest && weekDate ? daysBetween(weekDate, latest) : 0,
+    historyDays: Math.max(0, days - 1),
     highlights, proposals, mechanics: rows,
     weights: { growth: 0.3, chart: 0.15, newGames: 0.25, china: 0.1, ads: 0.1, steam: 0.05, saturation: -0.15, opportunityVsFeasibility: [0.65, 0.35] },
   };
   report.ai = await aiNarrative(report);
+  const mh = await readJSON('reports/mechanics-history.json', { dates: [], series: {} });
+  if (!mh.dates.includes(date)) mh.dates.push(date);
+  mh.dates.sort();
+  const di = mh.dates.indexOf(date);
+  for (const r of rows) {
+    const s = (mh.series[r.key] ||= {});
+    for (const f of ['top100', 'inCharts', 'climbers', 'newGames', 'hotNewGames', 'activeAds', 'china', 'score', 'opportunity']) {
+      const arr = (s[f] ||= []);
+      while (arr.length < mh.dates.length) arr.push(null);
+      arr[di] = r[f];
+    }
+  }
+  if (mh.dates.length > 120) { const cut = mh.dates.length - 120; mh.dates.splice(0, cut); for (const s of Object.values(mh.series)) for (const a of Object.values(s)) a.splice(0, cut); }
+  await writeJSON('reports/mechanics-history.json', mh);
   await writeJSON(`reports/${date}.json`, report);
   const idx = await readJSON('reports/index.json', { dates: [] });
   idx.dates = [...new Set([date, ...idx.dates])].sort().reverse().slice(0, 120);
