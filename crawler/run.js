@@ -1,5 +1,5 @@
 // Điểm vào: node crawler/run.js [phần,phần...]   (chạy mỗi ngày bằng GitHub Actions)
-// Các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos
+// Các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, report
 import { COUNTRIES, STORES, CATEGORIES, COLLECTIONS, NEW_GAME_DAYS } from './config.js';
 import { today, readJSON, writeJSON, log, daysBetween, chartIndex } from './lib.js';
 import { crawlCharts } from './charts.js';
@@ -11,6 +11,7 @@ import { crawlAds } from './ads.js';
 import { crawlPlayables } from './playables.js';
 import { crawlChina } from './china.js';
 import { crawlSteam } from './steam.js';
+import { buildReport } from './report.js';
 
 const only = (process.argv[2] || '').split(',').filter(Boolean);
 const want = (k) => !only.length || only.includes(k);
@@ -70,6 +71,7 @@ async function main() {
   if (want('playables')) group2.push(step('playables', () => crawlPlayables(date, apps, chart)));
   if (want('videos')) group2.push(step('videos', () => crawlVideos(date, titles)));
   errors.push(...(await Promise.all(group2)));
+  if (want('report')) errors.push(await step('report', () => buildReport(date)));
 
   const old = await readJSON('meta.json', {});
   const meta = {
@@ -80,7 +82,7 @@ async function main() {
     lastRun: want('charts') ? { started, finished: new Date().toISOString(), ...charts, errors: charts.errors.slice(0, 20) } : old.lastRun,
     sectionErrors: errors.filter(Boolean),
     repo: process.env.GITHUB_REPOSITORY || old.repo || null,
-    features: { meta: !!process.env.META_TOKEN || !!old.features?.meta, videos: !!process.env.YT_API_KEY || !!old.features?.videos },
+    features: { meta: !!process.env.META_TOKEN || !!old.features?.meta, videos: !!process.env.YT_API_KEY || !!old.features?.videos, ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY) },
   };
   await writeJSON('meta.json', meta);
   log(`Xong. Bảng OK ${charts.ok}, lỗi ${charts.failed}. Phần lỗi: ${meta.sectionErrors.length}`);

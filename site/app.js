@@ -15,6 +15,7 @@
     steam: { list: 'topsellers', tag: '', q: '', fresh: false },
     news: { tag: '', src: '', q: '', days: 30, onlyMatched: false, onlyData: false },
     day: '',
+    rep: { date: '', sort: 'score', pins: ['pathrpg'] },
   };
   let S;
   try { S = deepMerge(structuredClone(DEFAULT), JSON.parse(localStorage.getItem('ct-state') || '{}')); } catch { S = structuredClone(DEFAULT); }
@@ -25,7 +26,7 @@
   const setP = (p, v) => { const ks = p.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], S)[last] = v; save(); };
 
   const TABS = [
-    ['overview', 'Tổng quan'], ['digest', 'Tóm tắt'], ['chart', 'Bảng xếp hạng'], ['pubs', 'Nhà phát hành'], ['news', 'Tin ngành'],
+    ['overview', 'Tổng quan'], ['digest', 'Tóm tắt'], ['report', 'Báo cáo & đề xuất'], ['chart', 'Bảng xếp hạng'], ['pubs', 'Nhà phát hành'], ['news', 'Tin ngành'],
     ['newgames', 'Game mới'], ['ads', 'Quảng cáo'], ['playable', 'Playable'], ['china', 'Trung Quốc'], ['steam', 'Steam'],
   ];
   const GLOBAL_TABS = ['overview', 'digest', 'chart', 'pubs', 'newgames'];
@@ -326,6 +327,71 @@
         ${rows.map((r) => `<tr><td>${esc(window.GENRE_NAME[r.k])}</td><td class="num">${r.now}</td><td class="num">${r.prev}</td>
           <td class="num ${r.now > r.prev ? 'up' : r.now < r.prev ? 'down' : ''}">${r.now - r.prev > 0 ? '+' : ''}${r.now - r.prev}</td>
           <td><div class="bar" style="width:${(r.now / maxNow * 100).toFixed(0)}%"></div></td><td>${spark(r.s, { invert: false })}</td></tr>`).join('')}
+        </tbody></table></div>`;
+  }
+
+  /* ================= Tab: Báo cáo & đề xuất ================= */
+  function md(text) {
+    // markdown tối giản: tiêu đề, gạch đầu dòng, in đậm
+    const lines = esc(text || '').split('\n');
+    let out = '', inList = false;
+    for (const l of lines) {
+      const t = l.trim();
+      const inline = (x) => x.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      if (/^[-*] /.test(t)) { if (!inList) { out += '<ul class="summary">'; inList = true; } out += `<li>${inline(t.slice(2))}</li>`; continue; }
+      if (inList) { out += '</ul>'; inList = false; }
+      if (/^#{1,4} /.test(t)) out += `<h3 style="font-size:15px;margin:14px 0 6px">${inline(t.replace(/^#+ /, ''))}</h3>`;
+      else if (t) out += `<p style="margin:6px 0">${inline(t)}</p>`;
+    }
+    if (inList) out += '</ul>';
+    return out;
+  }
+  const bar = (v, color = 'var(--accent)') => `<div class="meter" style="width:70px"><i style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></i></div>`;
+  async function vReport() {
+    const idxR = await load('reports/index.json');
+    if (!idxR?.dates?.length) return '<div class="note">Chưa có báo cáo. Báo cáo được tạo tự động sau mỗi lần crawl.</div>';
+    const R = S.rep;
+    if (!idxR.dates.includes(R.date)) R.date = idxR.dates[0];
+    const r = await load(`reports/${R.date}.json`);
+    if (!r) return '<div class="empty">Không tải được báo cáo.</div>';
+    const pins = new Set(R.pins || []);
+    const sorters = { score: (a, b) => b.score - a.score, opp: (a, b) => b.opportunity - a.opportunity, feas: (a, b) => b.feasibility - a.feasibility, growth: (a, b) => b.parts.growth - a.parts.growth, newg: (a, b) => b.parts.newGames - a.parts.newGames };
+    const mech = [...r.mechanics].sort((a, b) => (pins.has(b.key) - pins.has(a.key)) || (sorters[R.sort] || sorters.score)(a, b));
+    const ex = (e) => e.key ? `<a href="#" ${e.ng ? `data-ng="${esc(e.key)}"` : `data-app="${esc(e.key)}"`}>${esc(e.text)}</a>` : esc(e.text);
+    return `<div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:6px">
+        <div><h2 style="margin:0;font-size:20px">Báo cáo ngày ${dmy(r.date)}</h2>
+        <p class="desc muted" style="margin:2px 0 0">Tạo lúc ${new Date(r.generated).toLocaleString('vi-VN')} · dữ liệu chart ${dmy(r.chartDate)}${r.prevDate ? `, so với ${dmy(r.prevDate)}` : ''}</p></div>
+        <div class="row no-print">${sel('rep.date', idxR.dates.map((d) => [d, dmy(d)]), 'Xem ngày')}<button class="btn" onclick="window.print()">🖨 In / lưu PDF</button></div></div>
+      ${r.historyDays < 7 ? `<div class="note">Lịch sử mới có ${r.historyDays + 1} ngày: điểm "đang lên" (tăng hạng, thay đổi top 100 so với 7 ngày trước) sẽ chính xác hơn sau khoảng 1 tuần chạy. Hiện tại đề xuất dựa nhiều vào game mới, Trung Quốc và quảng cáo.</div>` : ''}
+      <div class="section card"><h2 style="margin-top:0">Điểm nổi bật</h2><ul class="summary">${r.highlights.map((h) => `<li>${h.text}</li>`).join('') || '<li>Chưa có.</li>'}</ul></div>
+      ${r.ai ? `<div class="section card"><h2 style="margin-top:0">Nhận định AI <span class="tag gray">${esc(r.ai.provider || '')} ${esc(r.ai.model || '')}</span></h2>${r.ai.error ? `<div class="down">Lỗi: ${esc(r.ai.error)}</div>` : md(r.ai.text)}<p class="gd">Do AI viết dựa trên số liệu bên dưới, cần tự kiểm chứng trước khi quyết định.</p></div>`
+        : `<div class="note no-print">Muốn có phần <b>nhận định AI</b> (tóm tắt + 3 concept đề xuất viết bằng lời) mỗi ngày: thêm secret <code>GEMINI_API_KEY</code> (miễn phí tại aistudio.google.com) hoặc <code>ANTHROPIC_API_KEY</code>.</div>`}
+      <div class="section"><h2>Đề xuất core gameplay để thử nghiệm</h2>
+        <p class="desc">Xếp theo <b>điểm đề xuất</b> = 65% điểm cơ hội thị trường (dữ liệu hôm nay) + 35% độ khả thi khi làm một mình (màn hình dọc, điều khiển 1 ngón, khối lượng làm, hợp meta loop). Độ khả thi là ước lượng chủ quan, sửa trong <code>crawler/mechanics.js</code>.</p>
+        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${r.proposals.map((p, i) => `<div class="card">
+          <div class="row" style="justify-content:space-between"><h3 style="margin:0;font-size:16px">${i + 1}. ${esc(p.name)}</h3><span class="score">${p.score}</span></div>
+          <div class="row gd" style="margin:6px 0">Cơ hội ${bar(p.opportunity, 'var(--up)')} ${p.opportunity} · Khả thi ${bar(p.feasibility)} ${p.feasibility} · ${esc(p.monet)}</div>
+          <p style="margin:6px 0">${esc(p.hook)}</p>
+          <div class="gd"><b>Vì sao lúc này</b></div><ul class="summary">${p.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+          ${p.examples.length ? `<div class="gd"><b>Ví dụ</b></div><ul class="summary">${p.examples.map((e) => `<li>${ex(e)}</li>`).join('')}</ul>` : ''}
+          ${p.risks.length ? `<div class="gd"><b>Rủi ro</b></div><ul class="summary down">${p.risks.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+          <div class="gd"><b>Hướng biến tấu</b></div><ul class="summary">${p.twists.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+          <div class="gd"><b>Prototype 2 tuần</b></div><ul class="summary">${p.prototype.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`).join('')}</div></div>
+      <div class="section"><h2>Tín hiệu theo cơ chế gameplay</h2>
+        <p class="desc">Nhận diện theo tên game (tiếng Anh/Trung), một game có thể thuộc nhiều cơ chế. Bấm 📌 để ghim cơ chế bạn đang theo dõi lên đầu. Bấm vào dòng để xem game tiêu biểu.</p>
+        <div class="filters no-print">${seg('rep.sort', [['score', 'Điểm đề xuất'], ['opp', 'Cơ hội'], ['feas', 'Khả thi'], ['growth', 'Đang lên'], ['newg', 'Game mới nóng']], 'Sắp xếp')}</div>
+        <table><thead><tr><th></th><th>Cơ chế</th><th class="num">Đề xuất</th><th class="num">Cơ hội</th><th class="num">Khả thi</th><th class="num">Trong chart</th><th class="num">Top 100 ±7 ngày</th><th class="num">Tăng hạng</th><th class="num">Game mới (nóng)</th><th class="num">Studio clone</th><th class="num">TQ</th><th class="num">QC chạy</th></tr></thead><tbody>
+        ${mech.map((m, i) => `<tr class="click ${pins.has(m.key) ? 'pinned' : ''}" data-toggle="mech${i}">
+          <td><button class="pin ${pins.has(m.key) ? 'on' : ''}" data-pin="${esc(m.key)}" title="Ghim">📌</button></td>
+          <td><b>${esc(m.name)}</b><div class="gd">${esc(m.monet)}</div></td>
+          <td class="num"><b>${m.score}</b></td><td class="num">${bar(m.opportunity, 'var(--up)')} ${m.opportunity}</td><td class="num">${bar(m.feasibility)} ${m.feasibility}</td>
+          <td class="num">${m.inCharts}</td><td class="num ${m.top100Delta > 0 ? 'up' : m.top100Delta < 0 ? 'down' : ''}">${m.top100Delta == null ? '–' : (m.top100Delta > 0 ? '+' : '') + m.top100Delta}</td>
+          <td class="num up">${m.climbers || ''}</td><td class="num">${m.newGames}${m.hotNewGames ? ` <span class="up">(${m.hotNewGames})</span>` : ''}</td>
+          <td class="num ${m.cloneDevs >= 10 ? 'down' : ''}">${m.cloneDevs || ''}</td><td class="num">${m.china || ''}</td><td class="num">${m.activeAds || ''}</td></tr>
+          <tr id="mech${i}" hidden><td></td><td colspan="11"><div class="gd">${esc(m.hook)}</div>
+            <div class="row" style="margin-top:6px">${m.topGames.map((g) => `<a href="#" class="chip" data-app="${esc(g.key)}">${esc(g.title)} <b>#${g.rank}</b></a>`).join('')}</div>
+            ${m.examples.length ? `<ul class="summary">${m.examples.map((e) => `<li>${ex(e)}</li>`).join('')}</ul>` : ''}
+            <div class="gd">Thành phần điểm: đang lên ${m.parts.growth} · có mặt trên chart ${m.parts.chart} · game mới nóng ${m.parts.newGames} · TQ ${m.parts.china} · quảng cáo ${m.parts.ads} · Steam ${m.parts.steam} · bão hoà −${m.parts.saturation}</div></td></tr>`).join('')}
         </tbody></table></div>`;
   }
 
@@ -794,7 +860,7 @@
   }
 
   /* ================= Render & sự kiện ================= */
-  const VIEWS = { overview: vOverview, digest: vDigest, chart: vChart, pubs: vPubs, newgames: vNewGames, ads: vAds, playable: vPlayable, china: vChina, steam: vSteam, news: vNews };
+  const VIEWS = { overview: vOverview, digest: vDigest, report: vReport, chart: vChart, pubs: vPubs, newgames: vNewGames, ads: vAds, playable: vPlayable, china: vChina, steam: vSteam, news: vNews };
   let renderId = 0;
   async function render() {
     const id = ++renderId;
@@ -824,12 +890,13 @@
     t = setTimeout(async () => { onChange(el); await new Promise((r) => setTimeout(r, 30)); const n = document.querySelector(`input[data-k="${el.dataset.k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 300);
   });
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame]');
+    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame], [data-pin]');
     if (!b) { if (e.target.id === 'modal') $('#modal').hidden = true; return; }
     if (b.dataset.act === 'close') { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; return; }
     if (b.dataset.act === 'rotate') { $('#phone')?.classList.toggle('land'); return; }
     if (b.dataset.act === 'replay') { const f = $('#plframe'); if (f) f.src = f.src; return; }
-    if (b.dataset.ng) { openNg(b.dataset.ng); return; }
+    if (b.dataset.pin) { e.stopPropagation(); const pins = new Set(S.rep.pins || []); pins.has(b.dataset.pin) ? pins.delete(b.dataset.pin) : pins.add(b.dataset.pin); setP('rep.pins', [...pins]); render(); return; }
+    if (b.dataset.ng) { e.preventDefault(); openNg(b.dataset.ng); return; }
     if (b.dataset.adgame) { setP('ads.game', b.dataset.adgame); $('#modal').hidden = true; if (S.tab === 'ads') render(); return; }
     if (b.dataset.play) { openMedia(b.dataset.play); return; }
     if (b.dataset.mp4) { e.preventDefault(); openMedia(b.dataset.mp4); return; }

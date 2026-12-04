@@ -128,3 +128,10 @@ details.pub summary::-webkit-details-marker { display: none; }
 #gresults { position: absolute; top: 38px; left: 0; right: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); z-index: 30; max-height: 70vh; overflow: auto; }
 .gr { display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; } .gr:hover { background: var(--accent-soft); }
 a.chip { text-decoration: none; display: inline-block; }
+tr.pinned td { background: var(--new-soft); }
+button.pin { border: 0; background: none; cursor: pointer; opacity: .25; font-size: 14px; } button.pin.on { opacity: 1; }
+@media print {
+  .top, .tabs, .globalbar, .no-print, .more { display: none !important; }
+  body { background: #fff; color: #000; } main { padding: 0; max-width: none; }
+  .card { break-inside: avoid; border-color: #ccc; } tr[hidden] { display: none; }
+}

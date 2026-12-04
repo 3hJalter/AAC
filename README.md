@@ -9,6 +9,7 @@ Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ li�
 |---|---|---|
 | Tổng quan | Game nổi bật trên nhiều bảng, tăng hạng mạnh, mới vào top 50, rớt hạng. Chọn được ngày cũ | Google Play + App Store |
 | Tóm tắt | Tóm tắt từng ngày (xem lại ngày cũ), kiểu game đang lên trong top 100, NPH nổi bật | (tính từ bảng xếp hạng) |
+| Báo cáo & đề xuất | Báo cáo tự tạo mỗi ngày (lưu lại để xem ngày cũ, in/lưu PDF): điểm nổi bật, **chấm điểm 23 cơ chế core gameplay** theo tín hiệu chart / game mới / clone / TQ / quảng cáo / Steam, kết hợp độ khả thi khi làm một mình → **top 5 core gameplay đề xuất prototype** (lý do, ví dụ, rủi ro, hướng biến tấu, kế hoạch 2 tuần); tuỳ chọn nhận định AI | (tổng hợp từ mọi nguồn) |
 | Bảng xếp hạng | Bảng đầy đủ theo store / danh mục / quốc gia, điểm tổng hợp, số ngày trong bảng, "theo dõi từ" | Google Play + App Store |
 | Nhà phát hành | Danh sách NPH theo dõi (`config/publishers.json`), game mới họ vừa đưa lên store (kể cả chưa vào chart); thống kê NPH từ chart | Google Play developer + iTunes lookup |
 | Tin ngành | Tin RSS, gắn chủ đề, nhận diện bài nhắc game đang trong chart | PocketGamer.biz, Pocket Gamer, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun, GameDev Reports |
@@ -21,6 +22,12 @@ Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ li�
 Theo dõi 5 quốc gia (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh) × danh mục Tất cả / Puzzle / Casual / Arcade × Top miễn phí / Top doanh thu = 70 bảng mỗi ngày, mỗi bảng 200 hạng, lưu 120 ngày.
 
 Kiểu game (Sort/Tidy, Screw, Tile match, Merge…) được **đoán theo tên game**, sửa luật trong `site/genre.js`.
+
+### Báo cáo & đề xuất core gameplay
+
+- Danh sách cơ chế, cách nhận diện theo tên game và **hồ sơ khả thi** (hợp màn hình dọc, độ đơn giản điều khiển, độ khó làm một mình, hợp meta loop) nằm trong `crawler/mechanics.js`. Đây là ước lượng chủ quan, sửa theo kinh nghiệm của bạn.
+- Trọng số điểm nằm trong `crawler/report.js`. Điểm "đang lên" cần vài ngày lịch sử mới chính xác.
+- Nhận định AI (tuỳ chọn): thêm secret `GEMINI_API_KEY` (miễn phí tại aistudio.google.com) hoặc `ANTHROPIC_API_KEY`. Đổi model bằng biến repo `AI_MODEL`. Mô tả người đọc dùng cho AI: `DEV_PROFILE` trong `crawler/config.js`.
 
 ### Theo dõi nhà phát hành
 

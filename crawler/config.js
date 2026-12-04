@@ -64,3 +64,7 @@ export const AD_WEIGHTS = { days: 0.4, impressions: 0.3, variants: 0.2, platform
 export const AD_STOPPED_FACTOR = 0.7;
 // sắp theo quy mô thị trường; Apple Ad Repository chỉ nhận tối đa 5 nước mỗi lần gọi và không hỗ trợ LT, MT
 export const EU_COUNTRIES = ['DE', 'FR', 'IT', 'ES', 'NL', 'PL', 'SE', 'BE', 'AT', 'PT', 'DK', 'FI', 'IE', 'CZ', 'RO', 'GR', 'HU', 'SK', 'BG', 'HR', 'SI', 'LV', 'EE', 'LU', 'CY'];
+
+// ---------------- Báo cáo & đề xuất ----------------
+// Mô tả người đọc báo cáo, dùng cho phần nhận định AI (sửa theo nhu cầu của bạn)
+export const DEV_PROFILE = 'Nhà phát triển game indie làm một mình, đang tìm core gameplay cho game mobile màn hình dọc, điều khiển dễ (1 ngón), có 2 vòng lặp (core + meta), làm prototype trước rồi mới mở rộng, hướng tới thương mại hoá.';
