@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import gplay from 'google-play-scraper';
 import { fetchJSON, readJSON, writeJSON, log, daysBetween, sleep } from './lib.js';
 import { askJSON, aiEnabled, aiError } from './ai.js';
-import { DEV_PROFILE } from './config.js';
+import { profileText, getProfile } from './profile.js';
 import { MECHANICS, mechanicsOf } from './mechanics.js';
 import { fitOf } from './brief.js';
 
@@ -59,7 +59,7 @@ export async function crawlReviews(date, apps, chart) {
   const games = old.games || {};
   const ng = await readJSON('newgames.json', { items: [] });
   const watch = await loadWatch();
-  const pins = await loadPins();
+  const pins = getProfile().pins;
   const AIM = await readJSON('ai-mechanics.json', {});
   const mechOf = (k, t) => [...new Set([...mechanicsOf(t || ''), ...(AIM[k] || [])])];
   // Chỉ phân tích game ĐÚNG HỒ SƠ: casual/puzzle, cơ chế làm được một mình, không phải NPH lớn.
@@ -99,7 +99,7 @@ export async function crawlReviews(date, apps, chart) {
         try {
           const sample = rv.slice(0, 120).map((x) => `[${x.s}★] ${x.t.slice(0, 300)}`).join('\n');
           const r = await askJSON(`Đây là các đánh giá mới nhất của game mobile "${c.title}" (cơ chế: ${(c.mechs || []).map((k) => MN[k]).join(', ') || 'không rõ'}).
-Người đọc: ${DEV_PROFILE} Họ đọc để biết nên làm game cùng kiểu KHÁC đi thế nào.
+Người đọc: ${profileText()} Họ đọc để biết nên làm game cùng kiểu KHÁC đi thế nào.
 Phân tích bằng tiếng Việt, trả về JSON đúng dạng:
 {"summary":"1 câu: người chơi giữ lại vì gì và bỏ đi vì gì","likes":["điều giữ chân người chơi", ...tối đa 3],"dislikes":["lý do bỏ game / cho 1-2 sao", ...tối đa 3],"requests":["tính năng người chơi đòi", ...tối đa 3],"doDifferently":["việc cụ thể game của người đọc nên làm khác (thiết kế, quảng cáo, độ khó, meta…)", ...tối đa 3]}
 Mỗi ý dưới 20 từ, cụ thể, chỉ dựa trên nội dung review, không chung chung.

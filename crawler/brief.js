@@ -2,7 +2,7 @@
 // chọn 3 game nên chơi thử, phân làn cơ chế (còn cửa / nóng nhưng đông / nên tránh),
 // tình trạng cơ chế đang ghim, concept AI có dẫn chứng, và việc cần làm hôm nay.
 // Dùng chung cho Telegram/email, reports/latest.md và trang Báo cáo.
-import { DEV_PROFILE } from './config.js';
+import { profileText, getProfile } from './profile.js';
 import { askJSON, aiEnabled, aiError } from './ai.js';
 import { MECHANICS, feasibility } from './mechanics.js';
 
@@ -18,9 +18,11 @@ const STORE = { gplay: 'Google Play', ios: 'App Store' };
 
 // Game có đúng hồ sơ dev không: không phải NPH lớn, thể loại casual/puzzle, khớp cơ chế làm được một mình
 export function fitOf({ key, title, dev, genre }, mechOf) {
-  const mechs = mechOf(key, title || '').filter((k) => MECH[k] && feasibility(MECH[k]) >= 70 && MECH[k].build <= 3);
+  const P = getProfile();
+  const mechs = mechOf(key, title || '').filter((k) => MECH[k] && feasibility(MECH[k]) >= P.minFeasibility && MECH[k].build <= P.maxBuild && !P.hides.includes(k));
   const g = genre || '';
-  const fit = !!mechs.length && !BIG_PUBS.test(dev || '') && !(g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) && !/casino|slots?\b|poker|bingo/i.test(`${title} ${g}`);
+  const devL = (dev || '').toLowerCase();
+  const fit = !!mechs.length && !BIG_PUBS.test(dev || '') && !P.excludeDevs.some((x) => devL.includes(x.toLowerCase())) && !(g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) && !/casino|slots?\b|poker|bingo/i.test(`${title} ${g}`);
   return { fit, mechs };
 }
 
@@ -51,7 +53,7 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
   }
   const laneBonus = { green: 15, yellow: 0, red: -25 };
   const scored = fit.filter((x) => x.momentum >= 80 && x.age <= 60)
-    .map((x) => ({ x, s: x.momentum + (laneBonus[lanes[x.mech]?.lane] ?? 0) + (pins.includes(x.mech) ? 20 : 0) + (x.age <= 30 ? 5 : 0) }))
+    .map((x) => ({ x, s: x.momentum + (laneBonus[lanes[x.mech]?.lane] ?? 0) + (pins.includes(x.mech) ? 20 : 0) + (getProfile().likes.some((k) => x.mechs.includes(k)) ? 12 : 0) + (x.age <= 30 ? 5 : 0) }))
     .sort((a, b) => b.s - a.s);
   const picks = [];
   const usedMech = new Set();
@@ -109,7 +111,7 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
   if (historyDays < 7) confidence.push(`Mới có ${historyDays + 1} ngày dữ liệu bảng xếp hạng nên chưa đo được game tăng/giảm hạng; tín hiệu hôm nay chủ yếu từ game mới phát hành. Đủ 8 ngày sẽ có so sánh tuần.`);
   confidence.push('Số game mới phụ thuộc từ khoá đang quét; "tăng mạnh" = đà tăng thuộc top 25% trong số game mới.');
 
-  const brief = { date, profile: DEV_PROFILE, games, lanes: { green, yellow, red }, pinned, confidence, concepts: [], conceptSource: null, todo: [] };
+  const brief = { date, profile: profileText(), games, lanes: { green, yellow, red }, pinned, confidence, concepts: [], conceptSource: null, todo: [] };
   await addConcepts(brief, fit);
   brief.todo = todo(brief);
   return brief;
@@ -126,7 +128,7 @@ async function addConcepts(brief, fit) {
       pinned: brief.pinned.map((p) => ({ mechanic: p.name, hook: MECH[p.key]?.hook, twists: MECH[p.key]?.twists, signals: p.lines })),
     };
     const prompt = `Bạn là game designer giàu kinh nghiệm về game mobile casual/hybrid-casual.
-Người đọc: ${DEV_PROFILE}
+Người đọc: ${profileText()}
 Dữ liệu thị trường hôm nay (đã lọc đúng hồ sơ người đọc) ở dạng JSON bên dưới.
 Hãy đề xuất ĐÚNG 2 concept game để prototype:
 - Concept 1: dựa trên cơ chế đang ghim (pinned) nếu có, mượn một điểm hấp dẫn cụ thể từ một game trong "games" hoặc "openLanes".

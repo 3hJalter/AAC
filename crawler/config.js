@@ -71,4 +71,5 @@ export const EU_COUNTRIES = ['DE', 'FR', 'IT', 'ES', 'NL', 'PL', 'SE', 'BE', 'AT
 
 // ---------------- Báo cáo & đề xuất ----------------
 // Mô tả người đọc báo cáo, dùng cho phần nhận định AI (sửa theo nhu cầu của bạn)
+// Mô tả mặc định; hồ sơ thật nằm ở config/profile.json (sửa bằng nút ⚙ Hồ sơ trên web)
 export const DEV_PROFILE = 'Nhà phát triển game indie làm một mình, đang tìm core gameplay cho game mobile màn hình dọc, điều khiển dễ (1 ngón), có 2 vòng lặp (core + meta), làm prototype trước rồi mới mở rộng, hướng tới thương mại hoá.';

@@ -1,4 +1,4 @@
-name: Theo dõi nhà phát hành / game
+name: Theo dõi nhà phát hành / game / hồ sơ
 
 # Nút "Theo dõi nhà phát hành" / "Theo dõi game" trên web mở một issue có tiêu đề "[follow] ..." / "[watch] ...".
 # Workflow này cập nhật config/publishers.json hoặc config/watchlist.json rồi đóng issue. Chỉ chủ repo mới thêm được.
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   follow:
-    if: startsWith(github.event.issue.title, '[follow]') || startsWith(github.event.issue.title, '[unfollow]') || startsWith(github.event.issue.title, '[watch]') || startsWith(github.event.issue.title, '[unwatch]')
+    if: startsWith(github.event.issue.title, '[profile]') || startsWith(github.event.issue.title, '[follow]') || startsWith(github.event.issue.title, '[unfollow]') || startsWith(github.event.issue.title, '[watch]') || startsWith(github.event.issue.title, '[unwatch]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,7 @@ jobs:
         if: github.event.issue.user.login == github.repository_owner
         env:
           TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
         run: |
           node crawler/follow.js "$TITLE"
           if ! git diff --quiet; then
@@ -31,7 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event.issue.user.login }}" = "${{ github.repository_owner }}" ]; then
-            gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Đã cập nhật danh sách theo dõi. Dữ liệu sẽ có ở lần crawl tiếp theo."
+            gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Đã cập nhật. Thay đổi có hiệu lực từ lần crawl tiếp theo."
           else
-            gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Chỉ chủ repo mới thay đổi được danh sách theo dõi."
+            gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "Chỉ chủ repo mới thay đổi được cấu hình."
           fi

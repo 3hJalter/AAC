@@ -19,6 +19,7 @@ import { playableExtras } from './plthumbs.js';
 import { buildHealth } from './health.js';
 import { sendNotifications } from './notify.js';
 import fs from 'node:fs/promises';
+import { loadProfile } from './profile.js';
 
 const only = (process.argv[2] || '').split(',').filter(Boolean);
 const want = (k) => !only.length || only.includes(k);
@@ -51,6 +52,7 @@ async function step(name, fn) {
 
 async function main() {
   const date = today();
+  await loadProfile();
   const started = new Date().toISOString();
   log('Ngày crawl:', date, only.length ? `(chỉ: ${only.join(', ')})` : '');
   const apps = await readJSON('apps.json', {});

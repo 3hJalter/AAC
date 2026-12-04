@@ -159,7 +159,13 @@
     return h._g;
   }
   // "đúng hồ sơ": casual/puzzle, cơ chế làm được một mình, không phải NPH lớn (crawler/brief.js → data/fit.json)
-  const isFit = (k) => !S.fitOnly || !D.fit || !!D.fit[k];
+  // fit.json do crawler tính theo hồ sơ trong repo; hồ sơ riêng trên trình duyệt (⚙ Hồ sơ) lọc thêm ngay tại chỗ
+  const isFit = (k) => {
+    if (!S.fitOnly || !D.fit) return true;
+    const ms = D.fit[k]; if (!ms) return false;
+    const p = prof(); const M = D.cache['reports/latest.json']?.mechanics;
+    return ms.some((m) => !p.hides.includes(m) && (!M || (M.find((x) => x.key === m)?.build ?? 0) <= p.maxBuild));
+  };
   function passes(h, k, storeFilter = S.store) {
     const a = D.apps[k];
     if (S.hideNG && a?.ng) return false;
@@ -583,7 +589,7 @@
       <p class="desc muted">${list.length} game · tổng ${data.items.filter((x) => x.store === 'gplay').length} Google Play + ${data.items.filter((x) => x.store === 'ios').length} App Store phát hành trong ${data.days} ngày · quét ${dmy(data.updated)}. Quét riêng từng store theo ${data.terms.length} từ khoá thể loại (Mỹ); Google Play lan thêm theo "game tương tự". Đà tăng = phân vị tốc độ trong cùng store (Android: lượt cài/ngày theo mốc của Google; iOS: đánh giá/ngày). Không phải toàn bộ game mới trên store.</p>
       ${data.trends?.length ? `<div class="section"><h2>Kiểu game đang bị clone</h2><p class="desc">Tên game có từ 3 studio cùng ra trong ${data.days} ngày. Bấm để lọc.</p>
         <div class="chips">${N.cluster ? `<button class="chip on" data-k="ng.cluster" data-v="">✕ ${esc(data.trends.find((t) => t.key === N.cluster)?.name || N.cluster)}</button>` : ''}
-        ${data.trends.map((t) => `<button class="chip ${N.cluster === t.key ? 'on' : ''}" data-k="ng.cluster" data-v="${esc(t.key)}">${esc(t.name)} · ${t.devs} studio <b>(Android ${t.gplay}, iOS ${t.ios})</b></button>`).join('')}</div></div>` : ''}
+        ${data.trends.filter((t) => !S.fitOnly || !D.fit || data.items.some((x) => x.cluster === t.key && isFit(x.key))).map((t) => `<button class="chip ${N.cluster === t.key ? 'on' : ''}" data-k="ng.cluster" data-v="${esc(t.key)}">${esc(t.name)} · ${t.devs} studio <b>(Android ${t.gplay}, iOS ${t.ios})</b></button>`).join('')}</div></div>` : ''}
       <table><thead><tr><th>Game</th><th>Phát hành</th><th class="num">Lượt cài / đánh giá</th><th class="num">Tốc độ</th><th class="num">Tăng</th><th class="num">Đà tăng</th><th>Tìm thấy qua</th></tr></thead><tbody>
       ${list.slice(0, L).map((x) => { const gg = window.genreOf(x.title, /puzzle/i.test(x.genre || '')); const gain = x.store === 'gplay' ? x.installsGain : x.ratingsGain; return `<tr class="click" data-ng="${esc(x.key)}">
         <td><div class="tname">${icon(x.icon, 'sm')}<div><div class="gt">${esc(x.title)}</div><div class="gd">${esc(x.dev || '')} · ${STORE_NAME[x.store]}${x.best < 999 ? ` · <span class="up">đã vào chart #${x.best}</span>` : ''}</div>
@@ -872,8 +878,65 @@
   function lineSmall(vals, dates, { invert = false, h = 120 } = {}) { return lineChart([{ name: '', vals }], dates, { h, invert, max: invert ? 200 : undefined }).replace(/<div class="legend">.*<\/div>$/, ''); }
 
   /* ================= Hồ sơ cá nhân hoá đề xuất ================= */
-  const PROF_DEFAULT = { on: true, art: 'low', threeD: false, weeks: 4, likes: [], hides: [] };
-  const prof = () => ({ ...PROF_DEFAULT, ...(S.prof || {}) });
+  const PROF_DEFAULT = { on: true, art: 'low', threeD: false, weeks: 4, likes: [], hides: [], pins: ['pathrpg'], maxBuild: 3, minFeasibility: 70, excludeDevs: [], description: '' };
+  const repoProf = () => ({ ...PROF_DEFAULT, ...(D.cache['config-profile.json'] || {}) });
+  const prof = () => ({ ...repoProf(), ...(S.prof || {}) });
+  const hasLocalProf = () => (!!S.prof && Object.keys(S.prof).some((k) => k !== 'on')) || !!S.rep.pinsTouched;
+
+  /* ===== ⚙ Hồ sơ: sửa trên web, lưu vào repo bằng issue "[profile]" (workflow follow.yml ghi config/profile.json) ===== */
+  const PF_KEYS = ['description', 'pins', 'likes', 'hides', 'art', 'threeD', 'weeks', 'maxBuild', 'minFeasibility', 'excludeDevs'];
+  let PF = null; // bản nháp trong hộp thoại
+  async function openSettings() {
+    await load('reports/latest.json');
+    const cur = prof();
+    PF = Object.fromEntries(PF_KEYS.map((k) => [k, structuredClone(k === 'pins' ? (S.rep.pinsTouched ? S.rep.pins : cur.pins) : cur[k])]));
+    $('#modal').hidden = false; renderSettings();
+  }
+  function renderSettings() {
+    const mechs = (D.cache['reports/latest.json']?.mechanics || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const ok = mechs.filter((m) => m.feasibility >= PF.minFeasibility && m.build <= PF.maxBuild && !PF.hides.includes(m.key));
+    const chips = (f, hint) => `<div class="chips" style="margin:4px 0 10px"><span class="lbl">${hint}</span>${mechs.map((m) => `<button class="chip ${PF[f].includes(m.key) ? 'on' : ''}" data-pfchip="${f}:${esc(m.key)}" title="Khả thi ${m.feasibility} · độ khó ${m.build}/5">${esc(m.name)}</button>`).join('')}</div>`;
+    const segP = (f, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${PF[f] === v ? 'on' : ''}" data-pfset="${f}" data-pfv='${JSON.stringify(v)}'>${esc(l)}</button>`).join('')}</div>`;
+    const local = hasLocalProf();
+    $('#modal-body').innerHTML = `<h2 style="margin:0 0 4px">⚙ Hồ sơ của bạn</h2>
+      <p class="gd" style="margin:0 0 12px">Hồ sơ quyết định game nào được coi là "đúng hồ sơ" ở mọi trang, bản tin sáng chọn game và cơ chế nào, và AI viết concept cho ai.${local ? ' <b class="nw">Trình duyệt này đang dùng hồ sơ riêng chưa lưu vào repo.</b>' : ''}</p>
+      <label class="field"><span>Mô tả về bạn (AI đọc đoạn này)</span><textarea rows="3" data-pftext="description">${esc(PF.description)}</textarea></label>
+      <div class="field"><span>📌 Cơ chế đang ghim (luôn có mục riêng trong bản tin, concept 1 xoay quanh nó)</span></div>${chips('pins', '')}
+      <div class="field"><span>👍 Cơ chế thích (được ưu tiên khi chọn game nên chơi thử)</span></div>${chips('likes', '')}
+      <div class="field"><span>🚫 Cơ chế không muốn làm (loại khỏi "đúng hồ sơ")</span></div>${chips('hides', '')}
+      <div class="filters">
+        <div class="field"><span>Khả năng art</span>${segP('art', [['low', 'Ít / tự làm'], ['mid', 'Trung bình'], ['high', 'Tốt / có artist']])}</div>
+        <div class="field"><span>3D</span>${segP('threeD', [[false, 'Chỉ 2D'], [true, 'Làm được 3D']])}</div>
+        <div class="field"><span>Thời gian cho prototype</span>${segP('weeks', [[2, '2 tuần'], [4, '4 tuần'], [8, '8 tuần'], [12, '12+ tuần']])}</div>
+        <div class="field"><span>Độ khó tối đa khi làm một mình</span>${segP('maxBuild', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5 (mọi mức)']])}</div>
+        <div class="field"><span>Độ khả thi tối thiểu</span>${segP('minFeasibility', [[50, '50'], [60, '60'], [70, '70'], [80, '80']])}</div>
+      </div>
+      <label class="field"><span>NPH muốn loại thêm (mỗi dòng một tên; NPH lớn như Playrix, King, Supercell… đã loại sẵn)</span><textarea rows="2" data-pftext="excludeDevs">${esc(PF.excludeDevs.join('\n'))}</textarea></label>
+      <div class="note" style="margin:10px 0">Với cài đặt này, <b>${ok.length}/${mechs.length}</b> cơ chế được coi là làm được: ${ok.map((m) => esc(m.name.split(' (')[0])).join(', ') || '<i>không có</i>'}.</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn" style="background:var(--accent);color:#fff" data-act="pf-save-repo">💾 Lưu vào repo (áp dụng cho bản tin, Telegram, AI)</button>
+        <button class="btn" data-act="pf-save-local">Chỉ áp dụng trên trình duyệt này</button>
+        ${local ? '<button class="btn" data-act="pf-reset">Bỏ hồ sơ riêng, dùng theo repo</button>' : ''}</div>
+      <p class="gd" style="margin-top:8px">"Lưu vào repo" mở một issue GitHub đã điền sẵn: bạn chỉ cần bấm <b>Submit new issue</b>. Workflow sẽ ghi vào <code>config/profile.json</code> và tự đóng issue; bản tin dùng hồ sơ mới từ lần crawl tiếp theo. Web áp dụng ngay trên trình duyệt này.</p>`;
+  }
+  function applyLocal() {
+    const { pins, ...rest } = PF;
+    setP('prof', { on: prof().on, ...rest });
+    S.rep.pins = pins; S.rep.pinsTouched = true; save();
+  }
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-pfchip], [data-pfset]');
+    if (!c || !PF) return;
+    if (c.dataset.pfchip) { const [f, k] = c.dataset.pfchip.split(':'); const l = new Set(PF[f]); l.has(k) ? l.delete(k) : l.add(k); PF[f] = [...l]; }
+    else PF[c.dataset.pfset] = JSON.parse(c.dataset.pfv);
+    renderSettings();
+  });
+  document.addEventListener('input', (e) => {
+    const t = e.target.closest('[data-pftext]');
+    if (!t || !PF) return;
+    const f = t.dataset.pftext;
+    PF[f] = f === 'excludeDevs' ? t.value.split('\n').map((x) => x.trim()).filter(Boolean) : t.value;
+  });
   function personalFeas(m) {
     const p = prof();
     let f = m.feasibility;
@@ -906,16 +969,12 @@
     if (r.threeD && !prof().threeD) k.push('Thường làm 3D');
     return k;
   }
-  function profilePanel(mechs) {
+  function profilePanel() {
     const p = prof();
-    return `<details class="card no-print" style="margin-bottom:14px"><summary style="cursor:pointer"><b>⚙ Hồ sơ của bạn</b> <span class="gd">(cá nhân hoá độ khả thi: ${p.on ? 'đang bật' : 'đang tắt'})</span></summary>
-      <div class="filters" style="margin-top:10px">${seg('prof.on', [[true, 'Bật cá nhân hoá'], [false, 'Tắt']], 'Chế độ')}
-        ${seg('prof.art', [['low', 'Ít / tự làm art đơn giản'], ['mid', 'Trung bình'], ['high', 'Tốt / có artist']], 'Khả năng art')}
-        ${seg('prof.threeD', [[false, 'Chỉ 2D'], [true, 'Làm được 3D']], '3D')}
-        ${seg('prof.weeks', [[2, '2 tuần'], [4, '4 tuần'], [8, '8 tuần'], [12, '12+ tuần']], 'Thời gian cho prototype')}</div>
-      <div class="chips"><span class="lbl">Thích (+điểm)</span>${mechs.map((m) => `<button class="chip ${p.likes.includes(m.key) ? 'on' : ''}" data-plike="${esc(m.key)}">${esc(m.name)}</button>`).join('')}</div>
-      <div class="chips" style="margin-top:6px"><span class="lbl">Ẩn</span>${mechs.map((m) => `<button class="chip ${p.hides.includes(m.key) ? 'on' : ''}" data-phide="${esc(m.key)}">${esc(m.name)}</button>`).join('')}</div>
-      <p class="gd">Lưu trên trình duyệt này. Độ khả thi gốc và hồ sơ cơ chế sửa được trong <code>crawler/mechanics.js</code>.</p></details>`;
+    const MN = (k) => mechName(k);
+    return `<div class="card no-print" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div><b>⚙ Hồ sơ của bạn</b> <span class="gd">· ghim: ${esc((S.rep.pins || []).map(MN).join(', ') || 'chưa có')} · art ${({ low: 'ít', mid: 'trung bình', high: 'tốt' })[p.art]} · ${p.threeD ? '2D + 3D' : 'chỉ 2D'} · prototype ${p.weeks} tuần · độ khó ≤ ${p.maxBuild}${p.hides.length ? ` · không làm: ${esc(p.hides.map(MN).join(', '))}` : ''}${hasLocalProf() ? ' · <span class="nw">đang dùng hồ sơ riêng của trình duyệt</span>' : ''}</span></div>
+      <div class="row" style="gap:6px">${seg('prof.on', [[true, 'Xếp theo hồ sơ'], [false, 'Xếp mặc định']])}<button class="btn" data-act="settings">Sửa hồ sơ</button></div></div>`;
   }
   function proposalCard(p, i) {
     const why = p.why || whyOf(p), risks = p.risks || risksOf(p);
@@ -1361,10 +1420,19 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame], [data-pin], [data-watch], [data-cmp], [data-idea], [data-mech], [data-plike], [data-phide]');
     if (!b) { if (e.target.id === 'modal') $('#modal').hidden = true; return; }
-    if (b.dataset.act === 'close') { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; return; }
+    if (b.dataset.act === 'close') { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; PF = null; return; }
+    if (b.dataset.act === 'settings') { openSettings(); return; }
+    if (b.dataset.act === 'pf-save-local') { applyLocal(); $('#modal').hidden = true; PF = null; render(); return; }
+    if (b.dataset.act === 'pf-reset') { setP('prof', S.prof?.on === false ? { on: false } : null); S.rep.pinsTouched = false; S.rep.pins = repoProf().pins; save(); $('#modal').hidden = true; PF = null; render(); return; }
+    if (b.dataset.act === 'pf-save-repo') {
+      const body = 'Cập nhật hồ sơ từ nút ⚙ Hồ sơ trên Chart Tracker. Bấm Submit để lưu.\n\n```json\n' + JSON.stringify(PF, null, 2) + '\n```';
+      if (!D.meta.repo) { alert('Chưa biết tên repo (meta.json thiếu "repo").'); return; }
+      window.open(`https://github.com/${D.meta.repo}/issues/new?title=${encodeURIComponent('[profile] cập nhật hồ sơ')}&body=${encodeURIComponent(body)}`, '_blank', 'noopener');
+      applyLocal(); $('#modal').hidden = true; PF = null; render(); return;
+    }
     if (b.dataset.act === 'rotate') { $('#phone')?.classList.toggle('land'); return; }
     if (b.dataset.act === 'replay') { const f = $('#plframe'); if (f) f.src = f.src; return; }
-    if (b.dataset.pin) { e.stopPropagation(); const pins = new Set(S.rep.pins || []); pins.has(b.dataset.pin) ? pins.delete(b.dataset.pin) : pins.add(b.dataset.pin); setP('rep.pins', [...pins]); render(); return; }
+    if (b.dataset.pin) { e.stopPropagation(); const pins = new Set(S.rep.pins || []); pins.has(b.dataset.pin) ? pins.delete(b.dataset.pin) : pins.add(b.dataset.pin); S.rep.pinsTouched = true; setP('rep.pins', [...pins]); render(); return; }
     if (b.dataset.ng) { e.preventDefault(); openNg(b.dataset.ng); return; }
     if (b.dataset.watch) { e.preventDefault(); const k = b.dataset.watch; const l = new Set(S.watchLocal || []); l.has(k) ? l.delete(k) : l.add(k); setP('watchLocal', [...l]); if ($('#modal').hidden) render(); else b.outerHTML = watchBtn(k, D.apps[k]?.t); return; }
     if (b.dataset.cmp) { e.preventDefault(); const k = b.dataset.cmp; let l = (S.compare || []).filter((x) => x !== k); if (l.length === (S.compare || []).length) l = [...l, k].slice(-3); setP('compare', l); if ($('#modal').hidden) render(); else b.outerHTML = compareBtn(k); return; }
@@ -1422,6 +1490,9 @@
     if (!D.meta) { $('#main').innerHTML = '<div class="note">Chưa có dữ liệu. Chạy <code>npm run crawl</code> (hoặc <code>npm run mock</code> để thử) rồi tải lại trang.</div>'; $('#status').textContent = ''; return; }
     D.apps = (await load('apps.json')) || {};
     D.fit = await load('fit.json');
+    await load('reports/latest.json');
+    await load('config-profile.json');
+    if (!S.rep.pinsTouched) S.rep.pins = repoProf().pins;
     for (const a of Object.values(D.apps)) if (a.li) a.i = 'data/' + a.li;
     const ngd = await load('newgames.json'); for (const x of ngd?.items || []) if (x.li) x.icon = 'data/' + x.li;
     const pbd = await load('publishers.json'); for (const x of pbd?.newApps || []) if (x.li) x.icon = 'data/' + x.li;

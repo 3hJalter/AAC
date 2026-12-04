@@ -1,6 +1,7 @@
 // Báo cáo tổng hợp hằng ngày + chấm điểm cơ chế gameplay + đề xuất core gameplay để thử nghiệm.
 // Chạy sau các phần khác (đọc lại dữ liệu đã crawl). Lưu data/reports/<ngày>.json và data/reports/index.json.
-import { COUNTRIES, CATEGORIES, COLLECTIONS, DEV_PROFILE } from './config.js';
+import { COUNTRIES, CATEGORIES, COLLECTIONS } from './config.js';
+import { profileText, getProfile } from './profile.js';
 import { readJSON, writeJSON, log, daysBetween } from './lib.js';
 import { askAI, aiEnabled, aiName, aiError } from './ai.js';
 import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
@@ -59,12 +60,12 @@ function norm(values) { const mx = Math.max(...values, 0); return values.map((v)
 async function aiNarrative(report) {
   if (!aiEnabled()) return null;
   const compact = {
-    date: report.date, profile: DEV_PROFILE,
+    date: report.date, profile: profileText(),
     highlights: report.highlights.map((h) => h.text.replace(/<[^>]+>/g, '')),
     mechanics: report.mechanics.slice(0, 12).map((m) => ({ name: m.name, score: m.score, opportunity: m.opportunity, feasibility: m.feasibility, inCharts: m.inCharts, top100Change: m.top100Delta, climbers: m.climbers, newGames60d: m.newGames, hotNewGames: m.hotNewGames, cloneStudios: m.cloneDevs, china: m.china, activeAds: m.activeAds, bigPublishers: m.bigPubs, examples: m.examples.map((e) => e.text) })),
   };
   const prompt = `Bạn là chuyên gia phân tích thị trường game mobile. Dữ liệu JSON dưới đây là tín hiệu hôm nay từ bảng xếp hạng Google Play/App Store (5 nước), game mới phát hành, quảng cáo, Trung Quốc và Steam, đã gom theo cơ chế core gameplay.
-Người đọc: ${DEV_PROFILE}
+Người đọc: ${profileText()}
 Viết bằng tiếng Việt, ngắn gọn, dạng markdown với 3 phần:
 ## Nhận định hôm nay
 3–5 gạch đầu dòng về xu hướng đáng chú ý, dẫn số liệu cụ thể từ dữ liệu.
@@ -183,7 +184,7 @@ export async function buildReport(date) {
   if (nm.length) highlights.push({ text: `Tin nhắc game đang trong chart: ${nm.map((x) => `<a href="${esc(/^https?:/.test(x.link) ? x.link : '#')}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')}.` });
 
   const report = {
-    date, chartDate: latest, prevDate, weekDate, generated: new Date().toISOString(), profile: DEV_PROFILE,
+    date, chartDate: latest, prevDate, weekDate, generated: new Date().toISOString(), profile: profileText(),
     historyDays: Math.max(0, days - 1),
     highlights, proposals, mechanics: rows,
     weights: { growth: 0.3, chart: 0.15, newGames: 0.25, china: 0.1, ads: 0.1, steam: 0.05, saturation: -0.15, opportunityVsFeasibility: [0.65, 0.35] },
@@ -193,7 +194,7 @@ export async function buildReport(date) {
   for (const [k, a] of Object.entries(apps)) { if (a.ng) continue; const f = fitOf({ key: k, title: a.t, dev: a.d, genre: a.gn }, mech); if (f.fit) fitMap[k] = f.mechs; }
   for (const x of ng.items || []) { if (fitMap[x.key]) continue; const f = fitOf({ key: x.key, title: x.title, dev: x.dev, genre: x.genre }, mech); if (f.fit) fitMap[x.key] = f.mechs; }
   await writeJSON('fit.json', fitMap);
-  const profile = await readJSON('config-profile.json', { pins: [] });
+  const profile = getProfile();
   try {
     report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews: await readJSON('reviews.json', {}) });
   } catch (e) { log('  ✗ Bản tin hành động:', e.message); }
@@ -216,7 +217,7 @@ export async function buildReport(date) {
   await writeJSON('reports/latest.json', report);
   const strip = (t) => String(t || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const L = [];
-  L.push(`# Báo cáo thị trường game mobile – ${date}`, '', `Người đọc: ${DEV_PROFILE}`, '', `Dữ liệu: bảng xếp hạng Google Play/App Store 5 nước (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh), game mới 60 ngày, quảng cáo (Apple/Google/Meta), Trung Quốc, Steam. Lịch sử: ${report.historyDays + 1} ngày.`, '');
+  L.push(`# Báo cáo thị trường game mobile – ${date}`, '', `Người đọc: ${profileText()}`, '', `Dữ liệu: bảng xếp hạng Google Play/App Store 5 nước (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh), game mới 60 ngày, quảng cáo (Apple/Google/Meta), Trung Quốc, Steam. Lịch sử: ${report.historyDays + 1} ngày.`, '');
   if (report.brief) L.push(briefMarkdown(report.brief));
   L.push('## Điểm nổi bật', ...report.highlights.map((h) => `- ${strip(h.text)}`), '');
   L.push('## Top 5 core gameplay đề xuất (điểm = 65% cơ hội thị trường + 35% khả thi khi làm một mình)');
