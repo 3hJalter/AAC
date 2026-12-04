@@ -49,6 +49,8 @@ jobs:
         env:
           META_TOKEN: ${{ secrets.META_TOKEN }}
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
         run: npm run crawl
 
       - name: Lưu dữ liệu vào nhánh "data" (ghi đè, không phình lịch sử git)

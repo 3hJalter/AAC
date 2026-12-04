@@ -512,16 +512,16 @@
     const games = [...new Map(d.items.map((x) => [x.game, x.gameName])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
     const W = d.weights || {};
     const L = lim('ads', 48);
-    const PL = { FACEBOOK: 'FB', INSTAGRAM: 'IG', AUDIENCE_NETWORK: 'AN', MESSENGER: 'MSG', THREADS: 'TH', GOOGLE: 'Google', APPSTORE_SEARCH_RESULTS: 'Kết quả tìm kiếm', APPSTORE_TODAY_TAB: 'Tab Today', APPSTORE_SEARCH_TAB: 'Tab tìm kiếm', APPSTORE_PRODUCT_PAGE: 'Trang sản phẩm' };
+    const PL = { TIKTOK: 'TikTok', FACEBOOK: 'FB', INSTAGRAM: 'IG', AUDIENCE_NETWORK: 'AN', MESSENGER: 'MSG', THREADS: 'TH', GOOGLE: 'Google', APPSTORE_SEARCH_RESULTS: 'Kết quả tìm kiếm', APPSTORE_TODAY_TAB: 'Tab Today', APPSTORE_SEARCH_TAB: 'Tab tìm kiếm', APPSTORE_PRODUCT_PAGE: 'Trang sản phẩm' };
     return `<div class="filters">
-      ${seg('ads.src', [['', 'Mọi nguồn'], ...Object.entries(d.sources).filter(([k]) => d.sourceCounts?.[k] || (k === 'meta' && d.meta)).map(([k, v]) => [k, `${v} ${d.sourceCounts?.[k] || 0}`])], 'Nguồn')}
+      ${seg('ads.src', [['', 'Mọi nguồn'], ...Object.entries(d.sources).filter(([k]) => d.sourceCounts?.[k] || (k === 'meta' && d.meta) || (k === 'tiktok' && d.tiktok)).map(([k, v]) => [k, `${v} ${d.sourceCounts?.[k] || 0}`])], 'Nguồn')}
       ${sel('ads.format', [['', 'Mọi định dạng'], ...formats.map((f) => [f, f])], 'Định dạng')}
       ${seg('ads.run', [[0, 'Mọi thời lượng'], [7, '≥ 7 ngày'], [30, '≥ 30 ngày'], [60, '≥ 60 ngày']], 'Thời gian chạy')}
       ${sel('ads.game', [['', `Mọi game (${games.length})`], ...games], 'Game')}
       ${sel('ads.sort', [['score', 'Điểm'], ['days', 'Số ngày chạy'], ['variants', 'Số bản nhân'], ['new', 'Mới bắt đầu']], 'Sắp xếp')}
       ${search('ads.q', 'Game, trang, nội dung…')}
       ${chk('ads.onlyActive', 'Chỉ đang chạy')} ${chk('ads.onlyNew', 'Chỉ mới thấy (7 ngày)')}</div>
-      <p class="desc muted">${d.total} quảng cáo · ${games.length} game · quét lần cuối ${dmy(d.updated)}. Một kho chung từ ${d.meta ? 'Meta Ad Library, ' : ''}App Store (Apple Ad Repository, chỉ các nước EU) và Google Ads Transparency, xếp theo cùng một điểm: ${Math.round(W.days * 100)}% số ngày chạy + ${Math.round(W.impressions * 100)}% thứ tự hiển thị nguồn trả về + ${Math.round(W.variants * 100)}% số bản nhân (App Store: số nước; Google: số QC dùng cùng video) + ${Math.round(W.platforms * 100)}% số nền tảng; quảng cáo đã dừng nhân ${d.stoppedFactor}. Không nguồn nào công khai lượt xem nên số ngày chạy là chỉ số chính.${d.meta ? '' : ' <b>Meta chưa bật</b>: thêm secret <code>META_TOKEN</code> (xem README).'}</p>
+      <p class="desc muted">${d.total} quảng cáo · ${games.length} game · quét lần cuối ${dmy(d.updated)}. Một kho chung từ ${d.meta ? 'Meta Ad Library, ' : ''}${d.tiktok ? 'TikTok Commercial Content Library, ' : ''}App Store (Apple Ad Repository, chỉ các nước EU) và Google Ads Transparency, xếp theo cùng một điểm: ${Math.round(W.days * 100)}% số ngày chạy + ${Math.round(W.impressions * 100)}% thứ tự hiển thị nguồn trả về + ${Math.round(W.variants * 100)}% số bản nhân (App Store: số nước; Google: số QC dùng cùng video) + ${Math.round(W.platforms * 100)}% số nền tảng; quảng cáo đã dừng nhân ${d.stoppedFactor}. Không nguồn nào công khai lượt xem nên số ngày chạy là chỉ số chính.${d.meta ? '' : ' <b>Meta chưa bật</b>: thêm secret <code>META_TOKEN</code>.'}${d.tiktok ? '' : ' <b>TikTok chưa bật</b>: cần được duyệt Commercial Content API rồi thêm <code>TIKTOK_CLIENT_KEY</code>, <code>TIKTOK_CLIENT_SECRET</code> (xem README).'}</p>
       <div class="grid ads">${list.slice(0, L).map((x, i) => `<div class="card ad">
         <div class="ad-media" ${x.video ? `data-play="${esc(x.video)}"` : ''}>${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : `<div class="ad-text">${esc(x.body || x.title || x.format)}</div>`}${x.video ? '<span class="play">▶ video</span>' : ''}</div>
         <div class="b"><div class="row" style="justify-content:space-between"><span class="pill" style="background:var(--accent-soft);color:var(--accent)">#${i + 1} · ${esc(d.sources[x.source] || x.source)}</span>
@@ -741,9 +741,15 @@
     $('#modal').hidden = false;
   }
 
+  const ADSRC = { meta: 'Meta', tiktok: 'TikTok', apple: 'App Store', google: 'Google' };
   async function openApp(k) {
     await load('publishers.json');
     const a = D.apps[k] || {};
+    const adsData = await load('ads.json');
+    const appId = k.slice(k.indexOf(':') + 1);
+    const tl = (a.t || '').toLowerCase();
+    const myAds = (adsData?.items || []).filter((x) => x.appId === appId || (x.gameName || '').toLowerCase() === tl || (x.source === 'google' && a.d && (x.page || '').toLowerCase().startsWith((a.d || '').toLowerCase().split(/[ ,.]/)[0]))).sort((p, q) => q.score - p.score);
+    const adv = myAds.find((x) => x.source === 'google')?.libraryUrl?.replace(/\/creative\/.*$/, '?region=US') || null;
     const h = await hist(S.cc);
     const W = Math.min(60, h.dates.length), w0 = h.dates.length - W;
     const series = orderedCharts(h).filter((ck) => h.charts[ck][k]?.slice(w0).some(Boolean))
@@ -756,8 +762,18 @@
       <div class="row" style="gap:14px">${icon(a.i)}<div><h2 style="margin:0;font-size:18px">${esc(a.t)}</h2><div class="gd">${esc(a.d || '')} · ${STORE_NAME[store(k)]} ${g ? `<span class="tag">${esc(window.GENRE_NAME[g])}</span>` : ''}</div></div>
         <div style="margin-left:auto" class="row"><a class="btn" target="_blank" rel="noopener" href="${esc(a.u)}">Mở trên store ↗</a>
         <a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((a.t || '') + ' gameplay')}">▶ Gameplay</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(a.t || '')}&search_type=keyword_unordered">Quảng cáo ↗</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(a.t || '')}&search_type=keyword_unordered">Meta Ads ↗</a>
         ${followBtn(store(k), a.di, a.d)}</div></div>
+      <div class="row" style="margin-top:10px;gap:6px"><span class="gd">Tra quảng cáo:</span>
+        <a class="btn" target="_blank" rel="noopener" href="https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en?period=30&region=US" title="Gõ tên game vào ô tìm kiếm của trang">TikTok Top Ads ↗</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://library.tiktok.com/ads" title="Thư viện quảng cáo TikTok (EU)">TikTok Ad Library ↗</a>
+        ${adv ? `<a class="btn" target="_blank" rel="noopener" href="${esc(adv)}">Google Ads ↗</a>` : ''}
+        <a class="btn" target="_blank" rel="noopener" href="https://adrepository.apple.com/" title="Gõ tên game hoặc nhà phát hành">Apple Ads ↗</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://app.sensortower.com/overview/${encodeURIComponent(k.slice(k.indexOf(':') + 1))}?country=US">Sensor Tower ↗</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://appgrowing.net/" title="Gõ tên game vào ô tìm kiếm của trang">AppGrowing ↗</a></div>
+      ${myAds.length ? `<h3 style="font-size:14px;margin:16px 0 6px">Quảng cáo đã thu thập (${myAds.length}) <a href="#/ads" data-adgame="${esc(myAds[0].game)}" class="gd">xem tất cả →</a></h3>
+        <div class="grid ads" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">${myAds.slice(0, 8).map((x) => `<div class="card ad"><div class="ad-media" ${x.video ? `data-play="${esc(x.video)}"` : ''}>${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : `<div class="ad-text">${esc(x.format)}</div>`}${x.video ? '<span class="play">▶</span>' : ''}</div>
+          <div class="b gd">${esc(ADSRC[x.source] || x.source)} · ${x.days} ngày · điểm ${x.score}<br>${x.active ? '🟢 đang chạy' : '⏹ đã dừng'} · <a target="_blank" rel="noopener" href="${esc(x.libraryUrl)}">↗</a></div></div>`).join('')}</div>` : ''}
       <div class="kv">
         <div><b>${dmy(a.rel)}</b><span>Ngày phát hành</span></div>
         <div><b>${a.inst ? fmt(a.inst) + '+' : '–'}</b><span>Installs</span></div>
@@ -807,12 +823,13 @@
     t = setTimeout(async () => { onChange(el); await new Promise((r) => setTimeout(r, 30)); const n = document.querySelector(`input[data-k="${el.dataset.k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 300);
   });
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4]');
+    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame]');
     if (!b) { if (e.target.id === 'modal') $('#modal').hidden = true; return; }
     if (b.dataset.act === 'close') { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; return; }
     if (b.dataset.act === 'rotate') { $('#phone')?.classList.toggle('land'); return; }
     if (b.dataset.act === 'replay') { const f = $('#plframe'); if (f) f.src = f.src; return; }
     if (b.dataset.ng) { openNg(b.dataset.ng); return; }
+    if (b.dataset.adgame) { setP('ads.game', b.dataset.adgame); $('#modal').hidden = true; if (S.tab === 'ads') render(); return; }
     if (b.dataset.play) { openMedia(b.dataset.play); return; }
     if (b.dataset.mp4) { e.preventDefault(); openMedia(b.dataset.mp4); return; }
     if (b.dataset.playable) { openPlayable(b.dataset.playable, b.dataset.land === '1'); return; }

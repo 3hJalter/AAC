@@ -134,6 +134,54 @@ async function metaAds(title, dev, token) {
   });
 }
 
+/* ---------- TikTok (Commercial Content API chính thức, cần TIKTOK_CLIENT_KEY + TIKTOK_CLIENT_SECRET) ---------- */
+let ttToken = null;
+async function tiktokToken() {
+  if (ttToken && ttToken.exp > Date.now()) return ttToken.v;
+  const body = new URLSearchParams({ client_key: process.env.TIKTOK_CLIENT_KEY, client_secret: process.env.TIKTOK_CLIENT_SECRET, grant_type: 'client_credentials' });
+  const j = JSON.parse(await fetchText('https://open.tiktokapis.com/v2/oauth/token/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body }, 2));
+  if (!j.access_token) throw new Error(`không lấy được token: ${j.error_description || j.error || 'lỗi'}`);
+  ttToken = { v: j.access_token, exp: Date.now() + ((j.expires_in || 7200) - 300) * 1000 };
+  return ttToken.v;
+}
+const ymd = (t) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+const fromYmd = (s) => (s ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null);
+async function tiktokAds(title, dev) {
+  const token = await tiktokToken();
+  const fields = 'ad.id,ad.first_shown_date,ad.last_shown_date,ad.status,ad.videos,ad.image_urls,ad.reach,advertiser.business_id,advertiser.business_name,advertiser.paid_for_by';
+  const rows = [];
+  let searchId = '';
+  for (let page = 0; page < 3; page++) {
+    const body = {
+      filters: { ad_published_date_range: { min: ymd(Date.now() - 360 * DAY), max: ymd(Date.now()) }, country_code_list: EU_COUNTRIES },
+      search_term: title.slice(0, 50), search_type: 'exact_phrase', max_count: 10, ...(searchId ? { search_id: searchId } : {}),
+    };
+    const j = JSON.parse(await fetchText(`https://open.tiktokapis.com/v2/research/adlib/ad/query/?fields=${fields}`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }, 2));
+    if (j.error?.code && j.error.code !== 'ok') throw new Error(`${j.error.code}: ${j.error.message}`);
+    rows.push(...(j.data?.ads || []));
+    searchId = j.data?.search_id || '';
+    if (!(j.data?.has_more === true || j.data?.has_more === 'true') || !searchId) break;
+    await sleep(1200);
+  }
+  const want = coreTitle(title), wd = normDev(dev);
+  const keep = rows.filter((r) => { const n = normDev(r.advertiser?.business_name || r.advertiser?.paid_by || ''); return !wd || !n || n.includes(wd) || wd.includes(n) || normTitle(n).includes(want); });
+  return keep.map((r, n) => {
+    const a = r.ad || {};
+    const start = fromYmd(a.first_shown_date), end = fromYmd(a.last_shown_date) || iso(Date.now());
+    const video = a.videos?.[0]?.url || null;
+    return {
+      id: `tiktok:${a.id}`, source: 'tiktok', active: a.status === 'active', page: r.advertiser?.business_name || r.advertiser?.paid_by || null,
+      startDate: start, endDate: end, days: start ? daysBetween(start, end) + 1 : 1, variants: (a.videos?.length || 0) + (a.image_urls?.length || 0) || 1,
+      platforms: ['TIKTOK'], format: video ? 'VIDEO' : a.image_urls?.length ? 'IMAGE' : 'TEXT', cta: null, title: null,
+      body: a.reach?.unique_users_seen ? `Tiếp cận ${a.reach.unique_users_seen} người dùng (EU)` : null, link: null,
+      thumb: a.image_urls?.[0] || null, video, imprRank: n + 1, imprTotal: keep.length,
+      libraryUrl: `https://library.tiktok.com/ads/detail/?ad_id=${a.id}`,
+    };
+  });
+}
+
 /* ---------- Điểm ---------- */
 function scoreAll(items) {
   const maxV = {};
@@ -154,6 +202,7 @@ function scoreAll(items) {
 export async function crawlAds(date, apps, chart) {
   const state = await readJSON('ads-state.json', { games: {}, adv: {}, seen: {}, items: {} });
   const token = process.env.META_TOKEN;
+  const tiktok = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
   // game cần quét: đang trong top 50 hoặc vừa tăng mạnh, ưu tiên game lâu chưa quét
   const cands = Object.values(chart.byKey).filter((e) => !apps[e.key]?.ng && (e.rank <= 50 || (e.delta ?? 0) >= 10));
   const byTitle = new Map();
@@ -182,6 +231,7 @@ export async function crawlAds(date, apps, chart) {
       } catch (err) { errs.push('Google: ' + err.message); }
     }
     if (token) { try { found.push(...await metaAds(a.t, a.d, token)); } catch (err) { errs.push('Meta: ' + err.message.replace(token, '***')); } }
+    if (tiktok) { try { found.push(...await tiktokAds(a.t, a.d)); } catch (err) { errs.push('TikTok: ' + err.message.slice(0, 160)); } }
     for (const x of found) {
       state.seen[x.id] ||= date;
       state.items[x.id] = { game: name, gameName: x.gameName || a.t, store: g.store, appId: g.appId, icon: a.i, ...x, firstSeen: state.seen[x.id] };
@@ -203,8 +253,8 @@ export async function crawlAds(date, apps, chart) {
   await writeJSON('ads.json', {
     updated: date, total: items.length, items: items.slice(0, 3000),
     games: Object.values(state.games).sort((a, b) => (a.name || a.key).localeCompare(b.name || b.key)),
-    sources: { meta: 'Meta', apple: 'App Store', google: 'Google' }, sourceCounts, weights: AD_WEIGHTS, stoppedFactor: AD_STOPPED_FACTOR,
-    meta: !!token,
+    sources: { meta: 'Meta', tiktok: 'TikTok', apple: 'App Store', google: 'Google' }, sourceCounts, weights: AD_WEIGHTS, stoppedFactor: AD_STOPPED_FACTOR,
+    meta: !!token, tiktok,
   });
   log(`  ✓ Quảng cáo: quét ${n} game, tổng ${items.length} quảng cáo (${Object.entries(sourceCounts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
 }

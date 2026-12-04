@@ -13,7 +13,7 @@ Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ li�
 | Nhà phát hành | Danh sách NPH theo dõi (`config/publishers.json`), game mới họ vừa đưa lên store (kể cả chưa vào chart); thống kê NPH từ chart | Google Play developer + iTunes lookup |
 | Tin ngành | Tin RSS, gắn chủ đề, nhận diện bài nhắc game đang trong chart | PocketGamer.biz, Pocket Gamer, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun, GameDev Reports |
 | Game mới | Quét 40 từ khoá thể loại trên từng store + "game tương tự" của Google Play; tốc độ lượt cài, đà tăng (phân vị); **kiểu game đang bị clone** | Google Play search/similar + iTunes Search API |
-| Quảng cáo | Kho quảng cáo chung, chấm điểm theo số ngày chạy / thứ tự hiển thị / bản nhân / nền tảng; xem video | Apple Ad Repository (API chính thức), Google Ads Transparency, Meta Ad Library (cần `META_TOKEN`) |
+| Quảng cáo | Kho quảng cáo chung, chấm điểm theo số ngày chạy / thứ tự hiển thị / bản nhân / nền tảng; xem video. Trang chi tiết game có các quảng cáo đã thu thập + link tra nhanh TikTok Top Ads, TikTok/Meta/Google/Apple Ad Library, Sensor Tower, AppGrowing | Apple Ad Repository (API chính thức), Google Ads Transparency, Meta Ad Library (cần `META_TOKEN`), TikTok Commercial Content API (cần được duyệt) |
 | Playable | Playable ad HTML5 **chơi thử ngay trên trang** (xoay ngang/dọc, chơi lại), khớp với game trong chart; video gameplay | Showcase công khai của Playable Factory, Playin, Playturbo, MarketJS… ; YouTube (tuỳ chọn) |
 | Trung Quốc | Bảng tổng hợp gộp mọi nguồn, game mới, puzzle, từng bảng, tin ngành TQ; **dịch tiếng Việt** | WeChat/Douyin mini game (bảng công khai của 引力引擎), TapTap, App Store TQ, Tencent 应用宝, Xiaomi |
 | Steam | Bán chạy tuần (số tuần trên bảng, hạng tuần trước), mới & thịnh hành, sắp ra mắt, nhiều người chơi, bản Puzzle; lọc tag, trailer | Steam Web API |
@@ -45,7 +45,9 @@ Thêm trong **Settings → Secrets and variables → Actions → New repository 
 - `META_TOKEN`: access token của [Meta Ad Library API](https://www.facebook.com/ads/library/api) (cần xác minh danh tính trên Facebook). API chỉ trả quảng cáo thương mại chạy ở EU, mặc định lấy ở Đức và Pháp (`META_AD_COUNTRIES` trong `crawler/config.js`).
 - `YT_API_KEY`: API key YouTube Data API v3 (tạo miễn phí trong Google Cloud Console, hạn mức 10.000 đơn vị/ngày là đủ).
 
-Không có hai secret này: tab Quảng cáo vẫn có Apple + Google; tab Playable vẫn có playable chơi thử, phần video chỉ có nút tìm trên YouTube.
+- `TIKTOK_CLIENT_KEY` + `TIKTOK_CLIENT_SECRET`: của dự án được duyệt **TikTok Commercial Content API** (đăng ký tài khoản tại developers.tiktok.com → nộp đơn cho Commercial Content API → khi được duyệt, lấy Client key / Client secret trong trang Research). Chỉ có quảng cáo chạy ở EU/EEA, Thụy Sĩ, Anh.
+
+Không có các secret này: tab Quảng cáo vẫn có Apple + Google; tab Playable vẫn có playable chơi thử, phần video chỉ có nút tìm trên YouTube.
 
 ### Chạy crawl trên máy của bạn (IP Việt Nam, giống bản gốc)
 
@@ -93,5 +95,6 @@ data/      meta.json · apps.json · history/<quốc gia>.json · news/steam/chi
 - Một số nguồn Trung Quốc có thể chặn IP của máy chủ GitHub (ở Mỹ). Nếu tab Trung Quốc báo lỗi thường xuyên, có thể chạy `node crawler/run.js china` trên máy ở Việt Nam rồi đẩy dữ liệu lên.
 - Video Bilibili chỉ có link tìm kiếm (Bilibili chặn truy cập tự động).
 - Bản dịch tiếng Việt là máy dịch, có bộ nhớ đệm để không dịch lại.
-- Meta Ad Library chỉ lấy qua API chính thức có token; API này chỉ trả quảng cáo thương mại chạy ở EU.
+- Meta Ad Library và TikTok chỉ lấy qua API chính thức; cả hai chỉ có quảng cáo thương mại chạy ở châu Âu. Trang thư viện TikTok công khai dùng cơ chế chống bot nên không lấy tự động.
+- Nguồn miễn phí không có dữ liệu mạng quảng cáo trong game (AppLovin, Unity, ironSource, Mintegral) và không có chi tiêu thật; cần công cụ trả phí (Ad Insights, AppGrowing, SocialPeta, Sensor Tower) cho phần này.
 - Hãy tôn trọng điều khoản sử dụng của từng nguồn; crawler giới hạn số luồng và chỉ chạy mỗi ngày một lần.
