@@ -205,7 +205,7 @@ export async function buildReport(date) {
   await writeJSON('reports/mechanics-history.json', mh);
   // bản dễ đọc cho AI bất kỳ (Claude, ChatGPT...): link cố định reports/latest.md và reports/latest.json
   await writeJSON('reports/latest.json', report);
-  const strip = (t) => String(t || '').replace(/<[^>]+>/g, '');
+  const strip = (t) => String(t || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const L = [];
   L.push(`# Báo cáo thị trường game mobile – ${date}`, '', `Người đọc: ${DEV_PROFILE}`, '', `Dữ liệu: bảng xếp hạng Google Play/App Store 5 nước (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh), game mới 60 ngày, quảng cáo (Apple/Google/Meta), Trung Quốc, Steam. Lịch sử: ${report.historyDays + 1} ngày.`, '');
   L.push('## Điểm nổi bật', ...report.highlights.map((h) => `- ${strip(h.text)}`), '');
