@@ -1035,7 +1035,7 @@
     const row = (label, f) => `<tr><td class="gd">${label}</td>${games.map((g) => `<td>${f(g)}</td>`).join('')}</tr>`;
     const W = Math.min(60, h.dates.length);
     return `<p class="desc muted">So sánh ở ${esc(D.meta.countries.find((c) => c.code === S.cc)?.name)} (đổi quốc gia ở thanh trên). Bấm ✕ để bỏ khỏi so sánh.</p>
-      <table><thead><tr><th></th>${games.map((g) => `<th><div class="tname">${icon(g.a.i, 'sm')}<a href="#" data-app="${esc(g.k)}">${esc(g.a.t)}</a> <button class="pin on" data-cmp="${esc(g.k)}">✕</button></div></th>`).join('')}</tr></thead><tbody>
+      <table data-nosort><thead><tr><th></th>${games.map((g) => `<th><div class="tname">${icon(g.a.i, 'sm')}<a href="#" data-app="${esc(g.k)}">${esc(g.a.t)}</a> <button class="pin on" data-cmp="${esc(g.k)}">✕</button></div></th>`).join('')}</tr></thead><tbody>
       ${row('Nhà phát hành', (g) => esc(g.a.d || '–'))}
       ${row('Store', (g) => STORE_NAME[g.k.slice(0, g.k.indexOf(':'))])}
       ${row('Phát hành', (g) => dmy(g.a.rel))}
@@ -1207,8 +1207,70 @@
     renderTabs();
     await renderGlobal();
     const html = await VIEWS[S.tab]().catch((e) => { console.error(e); return `<div class="empty">Lỗi hiển thị: ${esc(e.message)}</div>`; });
-    if (id === renderId) $('#main').innerHTML = html;
+    if (id === renderId) { $('#main').innerHTML = html; reapplySorts(); }
   }
+
+  /* ===== Bấm tiêu đề cột để sắp xếp mọi bảng (bấm lần 2 để đảo chiều) ===== */
+  const SORTS = new Map(); // "tab|chỉ số bảng" -> { col, dir }
+  const sortTables = () => [...document.querySelectorAll('#main table:not([data-nosort])')];
+  function cellVal(td) {
+    if (!td) return null;
+    const t = (td.dataset.v ?? td.textContent).trim();
+    if (!t || t === '–' || t === '-') return null;
+    const d = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); // ngày dd/mm/yyyy
+    if (d) return +d[3] * 1e4 + +d[2] * 100 + +d[1];
+    const m = t.replace(/\u2212/g, '-').match(/^[#▲▼+±]*\s*(-?[\d.,]+)\s*([KMB]|nghìn|triệu)?/i);
+    if (m && /\d/.test(m[1])) {
+      let s = m[1];
+      if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');      // 1.257.796
+      else if (/^\d{1,3}(,\d{3})+$/.test(s)) s = s.replace(/,/g, '');     // 1,257,796
+      else s = s.replace(',', '.');
+      let n = parseFloat(s); const u = (m[2] || '').toLowerCase();
+      if (u === 'k' || u === 'nghìn') n *= 1e3; else if (u === 'm' || u === 'triệu') n *= 1e6; else if (u === 'b') n *= 1e9;
+      if (t.startsWith('▼')) n = -n;
+      return n;
+    }
+    return t.toLocaleLowerCase('vi');
+  }
+  function sortTable(tbl, col, dir) {
+    const tb = tbl.tBodies[0]; if (!tb) return;
+    const rows = [...tb.rows];
+    const groups = []; const tail = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.dataset.toggle) { const g = [r]; while (rows[i + 1] && rows[i + 1].id === r.dataset.toggle) g.push(rows[++i]); groups.push(g); }
+      else if (r.cells.length === 1 && r.cells[0].colSpan > 1) tail.push(r); // dòng "xem thêm"/ghi chú
+      else groups.push([r]);
+    }
+    groups.sort((a, b) => {
+      const x = cellVal(a[0].cells[col]), y = cellVal(b[0].cells[col]);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'vi', { numeric: true });
+      return dir === 'asc' ? c : -c;
+    });
+    for (const g of groups) for (const r of g) tb.appendChild(r);
+    for (const r of tail) tb.appendChild(r);
+    tbl.querySelectorAll('thead th').forEach((th, i) => { th.dataset.sorted = i === col ? dir : ''; });
+  }
+  function reapplySorts() {
+    sortTables().forEach((tbl, ti) => {
+      tbl.querySelectorAll('thead th').forEach((th) => { if (th.textContent.trim()) th.classList.add('sortable'); });
+      const st = SORTS.get(`${S.tab}|${ti}`);
+      if (st) sortTable(tbl, st.col, st.dir);
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const th = e.target.closest('#main table:not([data-nosort]) thead th.sortable');
+    if (!th || e.target.closest('a,button,select,input')) return;
+    const tbl = th.closest('table'); const ti = sortTables().indexOf(tbl);
+    const col = [...th.parentNode.children].indexOf(th);
+    const key = `${S.tab}|${ti}`; const cur = SORTS.get(key);
+    // lần đầu: cột số giảm dần, cột chữ tăng dần; bấm lại để đảo
+    const firstVal = [...tbl.tBodies[0].rows].map((r) => cellVal(r.cells[col])).find((v) => v != null);
+    const dir = cur && cur.col === col ? (cur.dir === 'asc' ? 'desc' : 'asc') : (typeof firstVal === 'number' ? 'desc' : 'asc');
+    SORTS.set(key, { col, dir });
+    sortTable(tbl, col, dir);
+  });
 
   function onChange(el) {
     const k = el.dataset.k;
