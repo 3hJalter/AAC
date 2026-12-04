@@ -9,7 +9,7 @@
     chart: { store: 'gplay', cat: 'all', coll: 'free', move: 'all', win: 30, sort: 'rank', q: '' },
     pub: { view: 'watch', store: 'all', win: 30, sort: 'games', q: '' },
     ng: { win: 60, store: 'all', cat: 'all', scale: 0, rating: 0, sort: 'mom', hideCharted: false, cluster: '', q: '' },
-    ads: { src: '', format: '', run: 0, onlyNew: false, onlyActive: false, sort: 'score', game: '', q: '' },
+    ads: { scope: 'fit', mech: '', perGame: true, src: '', format: '', run: 0, onlyNew: false, onlyActive: false, sort: 'score', game: '', q: '' },
     vid: { tab: 'playable', src: '', mech: '', onlyChart: false, onlyNew: false, game: '', sort: 'views', q: '' },
     cn: { view: 'agg', kind: '', genre: '', q: '', board: '' },
     steam: { list: 'topsellers', tag: '', q: '', fresh: false },
@@ -69,7 +69,14 @@
   function sel(path, opts, label) {
     OPTS[path] = opts;
     const cur = getP(path);
-    const h = `<select data-k="${path}">${opts.map(([v, l], i) => `<option value="${i}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    // phần tử thứ 3 (nếu có) = tên nhóm <optgroup>
+    let html = '', grp = null;
+    opts.forEach(([v, l, g], i) => {
+      if ((g || null) !== grp) { if (grp) html += '</optgroup>'; grp = g || null; if (grp) html += `<optgroup label="${esc(grp)}">`; }
+      html += `<option value="${i}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
+    });
+    if (grp) html += '</optgroup>';
+    const h = `<select data-k="${path}">${html}</select>`;
     return label ? `<label class="field"><span>${esc(label)}</span>${h}</label>` : h;
   }
   function seg(path, opts, label) {
@@ -591,24 +598,40 @@
     const d = await load('ads.json');
     const A = S.ads;
     if (!d?.items?.length) return '<div class="note">Chưa có dữ liệu quảng cáo. Dữ liệu sẽ có sau lần crawl đầu tiên.</div>';
-    let list = d.items.filter((x) => (!A.src || x.source === A.src) && (!A.format || x.format === A.format) && (!A.onlyActive || x.active) && (!A.onlyNew || x.isNew) && (!A.run || x.days >= A.run) && (!A.game || x.game === A.game));
+    const hasFit = d.items.some((x) => x.fit !== undefined);
+    const inScope = (x) => !hasFit || A.scope === 'all' || (x.fit && !x.byPub);
+    const base = d.items.filter((x) => inScope(x) && (!A.mech || (x.mechs || []).includes(A.mech)));
+    let list = base.filter((x) => (!A.src || x.source === A.src) && (!A.format || x.format === A.format) && (!A.onlyActive || x.active) && (!A.onlyNew || x.isNew) && (!A.run || x.days >= A.run) && (!A.game || x.game === A.game));
     const q = (A.q || '').trim().toLowerCase();
     if (q) list = list.filter((x) => `${x.gameName} ${x.page} ${x.title || ''} ${x.body || ''}`.toLowerCase().includes(q));
     const sorters = { score: (a, b) => b.score - a.score, days: (a, b) => b.days - a.days, variants: (a, b) => b.variants - a.variants, new: (a, b) => (b.startDate || '').localeCompare(a.startDate || '') };
     list.sort(sorters[A.sort] || sorters.score);
+    if (A.perGame !== false && !A.game) { const c = {}; list = list.filter((x) => (c[x.game] = (c[x.game] || 0) + 1) <= 3); } // đa dạng: tối đa 3 QC mỗi game
     const formats = [...new Set(d.items.map((x) => x.format))].filter(Boolean);
-    const games = [...new Map(d.items.map((x) => [x.game, x.gameName])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    const gMap = new Map();
+    for (const x of base) { const g = gMap.get(x.game) || { n: 0, name: x.gameName, grp: x.byPub ? 'Theo nhà phát hành (Google không tách theo game)' : x.fit ? 'Đúng hồ sơ (casual/puzzle, làm được một mình)' : 'Game khác (tham khảo)' }; g.n++; gMap.set(x.game, g); }
+    const GO = ['Đúng hồ sơ (casual/puzzle, làm được một mình)', 'Game khác (tham khảo)', 'Theo nhà phát hành (Google không tách theo game)'];
+    const games = [...gMap.entries()].sort((a, b) => GO.indexOf(a[1].grp) - GO.indexOf(b[1].grp) || b[1].n - a[1].n).map(([k, g]) => [k, `${g.name} · ${g.n} QC`, hasFit ? g.grp : undefined]);
+    const mechCount = {};
+    for (const x of d.items.filter(inScope)) for (const m of x.mechs || []) mechCount[m] = (mechCount[m] || 0) + 1;
+    if (D.cache['reports/latest.json'] === undefined) await load('reports/latest.json');
+    const MN = Object.fromEntries((D.cache['reports/latest.json']?.mechanics || []).map((m) => [m.key, m.name]));
     const W = d.weights || {};
     const L = lim('ads', 48);
     const PL = { TIKTOK: 'TikTok', FACEBOOK: 'FB', INSTAGRAM: 'IG', AUDIENCE_NETWORK: 'AN', MESSENGER: 'MSG', THREADS: 'TH', GOOGLE: 'Google', APPSTORE_SEARCH_RESULTS: 'Kết quả tìm kiếm', APPSTORE_TODAY_TAB: 'Tab Today', APPSTORE_SEARCH_TAB: 'Tab tìm kiếm', APPSTORE_PRODUCT_PAGE: 'Trang sản phẩm' };
-    return `<div class="filters">
+    return `<div class="note" style="margin-bottom:10px"><b>Dùng trang này để làm gì?</b> Xem đối thủ <b>cùng kiểu game với bạn</b> đang quảng cáo thế nào: video mở đầu ra sao, bán cảm giác gì.
+      Quảng cáo <b>chạy càng lâu</b> và <b>nhân càng nhiều bản</b> thì càng có khả năng đang có lãi, nên đáng học để làm video test cho prototype. Mặc định chỉ hiện game đúng hồ sơ; chọn "Tất cả" để xem cả game lớn.</div>
+      <div class="filters">
+      ${hasFit ? seg('ads.scope', [['fit', 'Đúng hồ sơ'], ['all', 'Tất cả']], 'Phạm vi') : ''}
+      ${sel('ads.mech', [['', 'Mọi cơ chế'], ...Object.entries(mechCount).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${MN[k] || k} · ${n} QC`])], 'Cơ chế')}
       ${seg('ads.src', [['', 'Mọi nguồn'], ...Object.entries(d.sources).filter(([k]) => d.sourceCounts?.[k] || (k === 'meta' && d.meta) || (k === 'tiktok' && d.tiktok)).map(([k, v]) => [k, `${v} ${d.sourceCounts?.[k] || 0}`])], 'Nguồn')}
       ${sel('ads.format', [['', 'Mọi định dạng'], ...formats.map((f) => [f, f])], 'Định dạng')}
       ${seg('ads.run', [[0, 'Mọi thời lượng'], [7, '≥ 7 ngày'], [30, '≥ 30 ngày'], [60, '≥ 60 ngày']], 'Thời gian chạy')}
       ${sel('ads.game', [['', `Mọi game (${games.length})`], ...games], 'Game')}
       ${sel('ads.sort', [['score', 'Điểm'], ['days', 'Số ngày chạy'], ['variants', 'Số bản nhân'], ['new', 'Mới bắt đầu']], 'Sắp xếp')}
       ${search('ads.q', 'Game, trang, nội dung…')}
-      ${chk('ads.onlyActive', 'Chỉ đang chạy')} ${chk('ads.onlyNew', 'Chỉ mới thấy (7 ngày)')}</div>
+      ${chk('ads.onlyActive', 'Chỉ đang chạy')} ${chk('ads.onlyNew', 'Chỉ mới thấy (7 ngày)')} ${chk('ads.perGame', 'Tối đa 3 QC mỗi game')}</div>
+      <p class="desc"><b>${list.length}</b> quảng cáo khớp bộ lọc${A.perGame !== false && !A.game ? ' (đang hiện tối đa 3 quảng cáo tốt nhất mỗi game; bỏ chọn ô trên hoặc chọn 1 game để xem hết)' : ''}.</p>
       <p class="desc muted">${d.total} quảng cáo · ${games.length} game · quét lần cuối ${dmy(d.updated)}. Một kho chung từ ${d.meta ? 'Meta Ad Library, ' : ''}${d.tiktok ? 'TikTok Commercial Content Library, ' : ''}App Store (Apple Ad Repository, chỉ các nước EU) và Google Ads Transparency, xếp theo cùng một điểm: ${Math.round(W.days * 100)}% số ngày chạy + ${Math.round(W.impressions * 100)}% thứ tự hiển thị nguồn trả về + ${Math.round(W.variants * 100)}% số bản nhân (App Store: số nước; Google: số QC dùng cùng video) + ${Math.round(W.platforms * 100)}% số nền tảng; quảng cáo đã dừng nhân ${d.stoppedFactor}. Không nguồn nào công khai lượt xem nên số ngày chạy là chỉ số chính.${d.meta ? '' : ' <b>Meta chưa bật</b>: thêm secret <code>META_TOKEN</code>.'}${d.tiktok ? '' : ' <b>TikTok chưa bật</b>: cần được duyệt Commercial Content API rồi thêm <code>TIKTOK_CLIENT_KEY</code>, <code>TIKTOK_CLIENT_SECRET</code> (xem README).'}</p>
       ${(() => {
         if (d.sourceStatus) {

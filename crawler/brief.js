@@ -16,6 +16,14 @@ const fmtN = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} tri�
 const pct = (x) => `${Math.round(x * 100)}%`;
 const STORE = { gplay: 'Google Play', ios: 'App Store' };
 
+// Game có đúng hồ sơ dev không: không phải NPH lớn, thể loại casual/puzzle, khớp cơ chế làm được một mình
+export function fitOf({ key, title, dev, genre }, mechOf) {
+  const mechs = mechOf(key, title || '').filter((k) => MECH[k] && feasibility(MECH[k]) >= 70 && MECH[k].build <= 3);
+  const g = genre || '';
+  const fit = !!mechs.length && !BIG_PUBS.test(dev || '') && !(g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) && !/casino|slots?\b|poker|bingo/i.test(`${title} ${g}`);
+  return { fit, mechs };
+}
+
 function laneOf(r) {
   const ratio = r.newGames >= 5 ? r.hotNewGames / r.newGames : null;
   const big = r.bigPubs.length;
@@ -34,11 +42,8 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
   // 1) game mới đúng hồ sơ
   const fit = [];
   for (const x of ng.items || []) {
-    if (BIG_PUBS.test(x.dev || '')) continue;
-    const g = x.genre || '';
-    if (g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) continue;
-    const ms = mechOf(x.key, x.title).filter((k) => MECH[k] && feasibility(MECH[k]) >= 70);
-    if (!ms.length) continue;
+    const { fit: ok, mechs: ms } = fitOf({ key: x.key, title: x.title, dev: x.dev, genre: x.genre }, mechOf);
+    if (!ok) continue;
     // cơ chế chính: ưu tiên cơ chế đang ghim, rồi làn xanh, vàng
     const rank = (k) => (pins.includes(k) ? 0 : lanes[k]?.lane === 'green' ? 1 : lanes[k]?.lane === 'yellow' ? 2 : lanes[k]?.lane === 'red' ? 4 : 3);
     const main = [...ms].sort((a, b) => rank(a) - rank(b))[0];

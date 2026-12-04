@@ -1,5 +1,7 @@
 // Kho quảng cáo chung: Apple Ad Repository (API chính thức, EU), Google Ads Transparency (dữ liệu công khai),
 // Meta Ad Library (API chính thức, cần META_TOKEN). Xếp theo cùng một điểm.
+import { mechanicsOf } from './mechanics.js';
+import { fitOf } from './brief.js';
 import { AD_GAMES_PER_RUN, AD_WEIGHTS, AD_STOPPED_FACTOR, EU_COUNTRIES } from './config.js';
 import { fetchJSON, fetchText, readJSON, writeJSON, pool, log, daysBetween, normTitle, coreTitle, sleep } from './lib.js';
 
@@ -237,21 +239,42 @@ export async function crawlAds(date, apps, chart) {
   const state = await readJSON('ads-state.json', { games: {}, adv: {}, seen: {}, items: {} });
   const token = process.env.META_TOKEN;
   const tiktok = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
-  // game cần quét: đang trong top 50 hoặc vừa tăng mạnh, ưu tiên game lâu chưa quét
-  const cands = Object.values(chart.byKey).filter((e) => !apps[e.key]?.ng && (e.rank <= 50 || (e.delta ?? 0) >= 10));
+  // Chọn game để quét, ưu tiên game ĐÚNG HỒ SƠ (casual/puzzle, cơ chế làm được một mình, không phải NPH lớn):
+  //  1) game mới đang tăng mạnh đúng hồ sơ, 2) game trong chart đúng hồ sơ, 3) một ít game top chart khác để tham khảo.
+  const AIM = await readJSON('ai-mechanics.json', {});
+  const mechOf = (k, t) => [...new Set([...mechanicsOf(t || ''), ...(AIM[k] || [])])];
+  const ng = await readJSON('newgames.json', { items: [] });
+  const info = {}; // key -> { t, d, i, rank, fit, mechs, src }
+  for (const e of Object.values(chart.byKey)) {
+    const a = apps[e.key]; if (!a || a.ng || !(e.rank <= 50 || (e.delta ?? 0) >= 10)) continue;
+    const f = fitOf({ key: e.key, title: a.t, dev: a.d, genre: a.gn }, mechOf);
+    info[e.key] = { t: a.t, d: a.d, i: a.i, rank: e.rank, ...f, src: 'chart' };
+  }
+  for (const x of ng.items || []) {
+    if (x.momentum < 75 || info[x.key]) continue;
+    const f = fitOf({ key: x.key, title: x.title, dev: x.dev, genre: x.genre }, mechOf);
+    if (f.fit) info[x.key] = { t: x.title, d: x.dev, i: x.icon, rank: 200 - x.momentum, ...f, src: 'new' };
+  }
   const byTitle = new Map();
-  for (const e of cands) { const n = coreTitle(apps[e.key]?.t); if (n && (!byTitle.has(n) || byTitle.get(n).rank > e.rank)) byTitle.set(n, e); }
-  const games = [...byTitle.entries()].map(([n, e]) => ({ n, e, g: (state.games[n] ||= { key: n }) }))
-    .sort((a, b) => (a.g.lastScan || '').localeCompare(b.g.lastScan || '') || a.e.rank - b.e.rank).slice(0, AD_GAMES_PER_RUN);
+  for (const [k, v] of Object.entries(info)) { const n = coreTitle(v.t); if (n && (!byTitle.has(n) || byTitle.get(n).v.rank > v.rank)) byTitle.set(n, { key: k, v }); }
+  const all = [...byTitle.entries()].map(([n, { key, v }]) => ({ n, e: { key, rank: v.rank }, v, g: (state.games[n] ||= { key: n }) }));
+  const order = (a, b) => (a.g.lastScan || '').localeCompare(b.g.lastScan || '') || a.e.rank - b.e.rank;
+  const fitList = all.filter((x) => x.v.fit).sort(order);
+  const other = all.filter((x) => !x.v.fit).sort(order);
+  const nOther = Math.min(other.length, Math.round(AD_GAMES_PER_RUN * 0.2));
+  const games = [...fitList.slice(0, AD_GAMES_PER_RUN - nOther), ...other.slice(0, nOther)];
+  // cập nhật nhãn đúng hồ sơ / cơ chế cho mọi game đã biết (để web lọc)
+  for (const x of all) Object.assign(x.g, { fit: x.v.fit, mechs: x.v.mechs, src: x.v.src });
   // tìm id App Store tương ứng theo tên
   const iosByTitle = {};
   for (const [k, a] of Object.entries(apps)) if (k.startsWith('ios:') && a.t) iosByTitle[coreTitle(a.t)] ||= k.slice(4);
+  for (const x of ng.items || []) if (x.key.startsWith('ios:')) iosByTitle[coreTitle(x.title)] ||= x.key.slice(4);
   const advDone = new Set();
   const SRC = newSources();
   if (!token) SRC.Meta.stopped = 'chưa có META_TOKEN';
   if (!tiktok) SRC.TikTok.stopped = 'chưa có TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET';
-  await pool(games, 3, async ({ n: name, e, g }) => {
-    const a = apps[e.key] || {};
+  await pool(games, 3, async ({ n: name, e, v, g }) => {
+    const a = { t: v.t, d: v.d, i: v.i };
     Object.assign(g, { name: a.t, store: e.key.split(':')[0], appId: e.key.split(':')[1], icon: a.i });
     const found = [];
     const errs = [];
@@ -277,7 +300,7 @@ export async function crawlAds(date, apps, chart) {
     if (tiktok) await run('TikTok', () => tiktokAds(a.t, a.d), (m) => m.slice(0, 160));
     for (const x of found) {
       state.seen[x.id] ||= date;
-      state.items[x.id] = { game: name, gameName: x.gameName || a.t, store: g.store, appId: g.appId, icon: a.i, ...x, firstSeen: state.seen[x.id] };
+      state.items[x.id] = { game: name, gameName: x.gameName || a.t, store: g.store, appId: g.appId, icon: a.i, fit: v.fit, mechs: v.mechs, byPub: !!x.gameName, ...x, firstSeen: state.seen[x.id] };
     }
     g.adCount = found.length;
     g.lastError = errs.length ? errs.join(' · ').slice(0, 300) : null;
@@ -290,6 +313,7 @@ export async function crawlAds(date, apps, chart) {
   for (const [id, x] of Object.entries(state.items)) if (!x.endDate || daysBetween(x.endDate, date) > 120) delete state.items[id];
   for (const id of Object.keys(state.seen)) if (!state.items[id] && daysBetween(state.seen[id], date) > 180) delete state.seen[id];
   const items = Object.values(state.items);
+  for (const x of items) { const g = state.games[x.game]; if (g && x.fit === undefined) { x.fit = !!g.fit; x.mechs = g.mechs || []; } if (x.byPub === undefined) x.byPub = /\(mọi game\)$/.test(x.gameName || ''); }
   for (const x of items) x.isNew = daysBetween(x.firstSeen, date) <= 7;
   scoreAll(items);
   items.sort((a, b) => b.score - a.score);
