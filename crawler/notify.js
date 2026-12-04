@@ -74,8 +74,14 @@ export async function sendNotifications(date) {
   const text = [`<b>${esc(title)}</b>`, ...sections.map(([h, lines]) => `\n<b>${esc(h)}</b>\n${lines.map((l) => `• ${esc(l)}`).join('\n')}`), site ? `\n<a href="${site}#/report">Mở báo cáo đầy đủ</a>` : ''].join('\n');
   if (tg) {
     try {
+      // Cắt theo dòng để không làm gãy thẻ HTML (Telegram giới hạn 4096 ký tự/tin)
       const chunks = [];
-      for (let i = 0; i < text.length; i += 3900) chunks.push(text.slice(i, i + 3900));
+      let cur = '';
+      for (const line of text.split('\n')) {
+        if (cur && cur.length + line.length + 1 > 3900) { chunks.push(cur); cur = ''; }
+        cur += (cur ? '\n' : '') + line.slice(0, 3900);
+      }
+      if (cur.trim()) chunks.push(cur);
       for (const c of chunks) {
         await fetchText(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
