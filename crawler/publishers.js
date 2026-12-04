@@ -65,6 +65,7 @@ export async function crawlPublishers(date, apps, chart) {
   for (const [sk, st] of Object.entries(state)) {
     for (const [id, a] of Object.entries(st.apps)) {
       if (!a.item || daysBetween(a.first, date) > 14) continue;
+      if (a.item.released && daysBetween(a.item.released, date) > 60) continue; // game cũ mới được phát hiện, không phải game mới ra
       const c = chart.byKey[a.item.key];
       newApps.push({ ...a.item, chart: c ? { rank: c.rank, charts: c.charts } : null });
     }

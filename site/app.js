@@ -4,7 +4,7 @@
 
   /* ================= Trạng thái ================= */
   const DEFAULT = {
-    tab: 'home', cc: 'us', watchLocal: [], compare: [], mech: '', prof: null, ideaFilter: '', rvScope: 'fit', theme: 'auto', cmp: 1, store: 'all', genre: 'all', hideNG: true,
+    tab: 'home', cc: 'us', watchLocal: [], compare: [], mech: '', prof: null, ideaFilter: '', rvScope: 'fit', theme: 'auto', cmp: 1, store: 'all', genre: 'all', hideNG: true, fitOnly: true,
     ov: { sort: 'delta' },
     chart: { store: 'gplay', cat: 'all', coll: 'free', move: 'all', win: 30, sort: 'rank', q: '' },
     pub: { view: 'watch', store: 'all', win: 30, sort: 'games', q: '' },
@@ -12,7 +12,7 @@
     ads: { scope: 'fit', mech: '', perGame: true, src: '', format: '', run: 0, onlyNew: false, onlyActive: false, sort: 'score', game: '', q: '' },
     vid: { tab: 'playable', src: '', mech: '', onlyChart: false, onlyNew: false, game: '', sort: 'views', q: '' },
     cn: { view: 'agg', kind: '', genre: '', q: '', board: '' },
-    steam: { list: 'topsellers', tag: '', q: '', fresh: false },
+    steam: { list: 'puzzle-top', tag: '', q: '', fresh: false },
     news: { tag: '', src: '', q: '', days: 30, onlyMatched: false, onlyData: false },
     day: '',
     rep: { date: '', sort: 'score', pins: ['pathrpg'] },
@@ -158,9 +158,12 @@
     h._g = (k) => (k in cache ? cache[k] : (cache[k] = window.genreOf(D.apps[k]?.t, puzzle.has(k))));
     return h._g;
   }
+  // "đúng hồ sơ": casual/puzzle, cơ chế làm được một mình, không phải NPH lớn (crawler/brief.js → data/fit.json)
+  const isFit = (k) => !S.fitOnly || !D.fit || !!D.fit[k];
   function passes(h, k, storeFilter = S.store) {
     const a = D.apps[k];
     if (S.hideNG && a?.ng) return false;
+    if (!isFit(k)) return false;
     if (storeFilter !== 'all' && store(k) !== storeFilter) return false;
     if (S.genre === 'all') return true;
     const g = genreCtx(h)(k);
@@ -216,6 +219,7 @@
       if (!arr[i] || seen.has(k)) continue;
       seen.add(k);
       if (S.hideNG && D.apps[k]?.ng) continue;
+      if (!isFit(k)) continue;
       counts.all++;
       const gg = g(k);
       if (gg) { counts.puzzle++; counts[gg] = (counts[gg] || 0) + 1; }
@@ -228,7 +232,7 @@
         ${['overview', 'digest', 'chart', 'pubs'].includes(S.tab) ? sel('day', [['', `Mới nhất (${dmy(h.dates.at(-1))})`], ...h.dates.slice(0, -1).reverse().map((d) => [d, dmy(d)])], 'Ngày') : ''}
         ${S.tab !== 'newgames' ? seg('cmp', cmpOpts, 'So với' + (j >= 0 ? ` (${dmy(h.dates[j])})` : '')) : ''}
         ${!['chart', 'newgames'].includes(S.tab) ? seg('store', [['all', 'Cả hai store'], ['gplay', 'Google Play'], ['ios', 'App Store']], 'Store') : ''}
-        ${chk('hideNG', 'Ẩn app không phải game')}
+        ${chk('hideNG', 'Ẩn app không phải game')} ${D.fit ? chk('fitOnly', 'Chỉ game đúng hồ sơ (casual/puzzle, làm được một mình)') : ''}
       </div>
       <div class="chips"><span class="lbl">Kiểu game <span title="Đoán theo tên game">ⓘ</span></span>
         ${chips.map(([k, n]) => `<button class="chip ${S.genre === k ? 'on' : ''}" data-k="genre" data-v="${k}">${esc(n)}<b>${counts[k] || 0}</b></button>`).join('')}
@@ -306,7 +310,7 @@
     for (let d = i - span + 1; d <= i; d++) {
       const seen = new Set();
       for (const ck of freeCharts) for (const [k, arr] of Object.entries(h.charts[ck])) {
-        if (!arr[d] || arr[d] > 100 || seen.has(k) || (S.hideNG && D.apps[k]?.ng)) continue;
+        if (!arr[d] || arr[d] > 100 || seen.has(k) || (S.hideNG && D.apps[k]?.ng) || !isFit(k)) continue;
         seen.add(k);
         const gg = g(k); if (!gg) continue;
         (series[gg] ||= new Array(span).fill(0))[d - (i - span + 1)]++;
@@ -551,7 +555,7 @@
     const g = genreCtx(h);
     const chartBest = (k) => { let b = 999; for (const ch of Object.values(h.charts)) { const r = ch[k]?.[h.dates.length - 1]; if (r && r < b) b = r; } return b; };
     const followed = new Set((D.cache['publishers.json']?.publishers || []).map((p) => `${p.store}:${p.devId}`));
-    let list = data.items.filter((x) => x.age <= N.win && (N.store === 'all' || x.store === N.store))
+    let list = data.items.filter((x) => x.age <= N.win && (N.store === 'all' || x.store === N.store) && isFit(x.key))
       .filter((x) => !N.cluster || x.cluster === N.cluster)
       .filter((x) => { const [mi, mr] = SCALE_V[N.scale]; return x.store === 'gplay' ? (x.installs || 0) >= mi : (x.ratings || 0) >= mr; })
       .filter((x) => !N.rating || (x.score || 0) >= N.rating)
@@ -940,10 +944,10 @@
     const cn = await load('china.json');
     await load('config-watchlist.json');
     const n = h.dates.length - 1;
-    const inChart = new Set(); for (const ch of Object.values(h.charts)) for (const [k, a] of Object.entries(ch)) if (a[n]) inChart.add(k);
+    const inChart = new Set(); for (const ch of Object.values(h.charts)) for (const [k, a] of Object.entries(ch)) if (a[n] && isFit(k)) inChart.add(k);
     const bad = (health?.items || []).filter((x) => !x.ok && !x.optional);
     const props = r ? (prof().on ? personalRank(r.mechanics) : r.proposals).slice(0, 3) : [];
-    const hotNew = (ng?.items || []).filter((x) => x.age <= 30).sort((a, b) => b.momentum - a.momentum || (b.installsPerDay || 0) - (a.installsPerDay || 0)).slice(0, 6);
+    const hotNew = (ng?.items || []).filter((x) => x.age <= 30 && isFit(x.key)).sort((a, b) => b.momentum - a.momentum || (b.installsPerDay || 0) - (a.installsPerDay || 0)).slice(0, 6);
     const mh = await load('reports/mechanics-history.json');
     const topM = r ? r.mechanics.slice(0, 5) : [];
     const wk = watchKeys().slice(0, 6);
@@ -951,15 +955,25 @@
     for (const k of wk) { const a = await appOrNg(k); const b = bestRanks(h, k); wrows.push({ k, a, b }); }
     const digest = Array.isArray(news?.aiDigest) ? news.aiDigest : (news?.items || []).filter((x) => x.games?.length).slice(0, 5);
     return `<div class="kpis">
-        <div class="card kpi"><div class="v">${inChart.size}</div><div class="l">Game trong bảng (${esc(D.meta.countries.find((c) => c.code === (S.cc || 'us'))?.name)})</div></div>
-        <div class="card kpi"><div class="v nw">${(ng?.items || []).filter((x) => x.age <= 7).length}</div><div class="l">Game mới phát hành 7 ngày</div></div>
+        <div class="card kpi"><div class="v">${inChart.size}</div><div class="l">Game trong bảng (${esc(D.meta.countries.find((c) => c.code === (S.cc || 'us'))?.name)})${S.fitOnly && D.fit ? ' đúng hồ sơ' : ''}</div></div>
+        <div class="card kpi"><div class="v nw">${(ng?.items || []).filter((x) => x.age <= 7 && isFit(x.key)).length}</div><div class="l">Game mới 7 ngày${S.fitOnly && D.fit ? ' (đúng hồ sơ)' : ''}</div></div>
         <div class="card kpi"><div class="v">${fmt((ads?.items || []).filter((x) => x.active).length)}</div><div class="l">Quảng cáo đang chạy</div></div>
         <div class="card kpi"><div class="v ${bad.length ? 'down' : 'up'}">${bad.length ? bad.length : '✓'}</div><div class="l"><a href="#/health">${bad.length ? 'Nguồn đang lỗi' : 'Mọi nguồn ổn'}</a></div></div>
       </div>
       <div class="dash">
-        <div class="card"><h2 class="ch">🎯 Đề xuất core gameplay <a class="gd" href="#/report">báo cáo đầy đủ →</a></h2>
+        ${r?.brief ? (() => {
+          const B = r.brief; const LI = { green: '🟢', yellow: '🟡', red: '🔴' };
+          const lane = (k) => B.lanes[k].length ? `<div class="gd">${LI[k]} ${B.lanes[k].map((x) => esc(x.name.split(' (')[0])).join(', ')}</div>` : '';
+          const c = B.concepts[0];
+          return `<div class="card"><h2 class="ch">🎮 Nên chơi thử hôm nay <a class="gd" href="#/report">bản tin đầy đủ →</a></h2>
+            ${B.games.map((g) => `<div class="gr" data-ng="${esc(g.key)}" style="padding:6px 0;border-bottom:1px solid var(--line)"><div style="flex:1"><div class="gt">${esc(g.title)}</div><div class="gd">${LI[g.lane] || '⚪'} ${esc(g.mechName)} · ${g.age} ngày${g.speed ? ' · ' + esc(g.speed) : ''}</div>${g.pain ? `<div class="gd down">⚠️ ${esc(g.pain)}</div>` : ''}</div></div>`).join('') || '<div class="gd">Chưa có game mới đúng hồ sơ nổi bật.</div>'}
+            <div style="margin-top:8px">${lane('green')}${lane('yellow')}${lane('red')}</div></div>
+            <div class="card"><h2 class="ch">💡 Concept & việc hôm nay</h2>
+            ${c ? `<div><b>${esc(c.name)}</b></div><div class="gd">Core: ${esc(c.core)}</div><div class="gd">Meta: ${esc(c.meta)}</div>${c.ref ? `<div class="gd">Tham chiếu: ${esc(c.ref)}</div>` : ''}` : ''}
+            ${B.todo.length ? `<ol style="margin:8px 0 0;padding-left:18px">${B.todo.map((t) => `<li class="gd" style="margin:3px 0">${esc(t)}</li>`).join('')}</ol>` : ''}</div>`;
+        })() : `<div class="card"><h2 class="ch">🎯 Đề xuất core gameplay <a class="gd" href="#/report">báo cáo đầy đủ →</a></h2>
           ${props.map((p, i) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;padding:6px 0;border-bottom:1px solid var(--line)"><div><b>${i + 1}. <a href="#/mechs" data-mech="${esc(p.key)}">${esc(p.name)}</a></b><div class="gd">${esc(p.hook)}</div></div><span class="score">${p.pScore ?? p.score}</span></div>`).join('') || '<div class="empty">Chưa có báo cáo.</div>'}</div>
-        <div class="card"><h2 class="ch">📊 Nổi bật hôm nay</h2><ul class="summary">${(r?.highlights || []).slice(0, 6).map((x) => `<li>${x.text}</li>`).join('') || '<li>Chưa có.</li>'}</ul></div>
+        <div class="card"><h2 class="ch">📊 Nổi bật hôm nay</h2><ul class="summary">${(r?.highlights || []).slice(0, 6).map((x) => `<li>${x.text}</li>`).join('') || '<li>Chưa có.</li>'}</ul></div>`}
         <div class="card"><h2 class="ch">👀 Đang theo dõi <a class="gd" href="#/watch">tất cả →</a></h2>
           ${wrows.map(({ k, a, b }) => `<div class="row" style="padding:5px 0"><span class="gr" data-app="${esc(k)}" style="padding:0;flex:1">${icon(a.i, 'sm')}<span>${esc(a.t)}</span></span><b>${b.now ? '#' + b.now : '–'}</b>${b.now && b.prev ? (b.prev - b.now > 0 ? `<span class="up">▲${b.prev - b.now}</span>` : b.prev - b.now < 0 ? `<span class="down">▼${b.now - b.prev}</span>` : '') : ''}</div>`).join('') || '<div class="gd">Chưa theo dõi game nào. Mở một game và bấm "☆ Theo dõi game".</div>'}</div>
         <div class="card"><h2 class="ch">📈 Xu hướng cơ chế (top 100) <a class="gd" href="#/mechs">chi tiết →</a></h2>
@@ -1407,6 +1421,7 @@
     D.meta = await fetch('data/meta.json?t=' + Date.now()).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!D.meta) { $('#main').innerHTML = '<div class="note">Chưa có dữ liệu. Chạy <code>npm run crawl</code> (hoặc <code>npm run mock</code> để thử) rồi tải lại trang.</div>'; $('#status').textContent = ''; return; }
     D.apps = (await load('apps.json')) || {};
+    D.fit = await load('fit.json');
     for (const a of Object.values(D.apps)) if (a.li) a.i = 'data/' + a.li;
     const ngd = await load('newgames.json'); for (const x of ngd?.items || []) if (x.li) x.icon = 'data/' + x.li;
     const pbd = await load('publishers.json'); for (const x of pbd?.newApps || []) if (x.li) x.icon = 'data/' + x.li;

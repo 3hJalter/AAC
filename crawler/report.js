@@ -4,7 +4,7 @@ import { COUNTRIES, CATEGORIES, COLLECTIONS, DEV_PROFILE } from './config.js';
 import { readJSON, writeJSON, log, daysBetween } from './lib.js';
 import { askAI, aiEnabled, aiName, aiError } from './ai.js';
 import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
-import { buildBrief, briefMarkdown, BIG_PUBS } from './brief.js';
+import { buildBrief, briefMarkdown, BIG_PUBS, fitOf } from './brief.js';
 
 const STORE = { gplay: 'Google Play', ios: 'App Store' };
 const CC = Object.fromEntries(COUNTRIES.map((c) => [c.code, c.name]));
@@ -188,6 +188,11 @@ export async function buildReport(date) {
     highlights, proposals, mechanics: rows,
     weights: { growth: 0.3, chart: 0.15, newGames: 0.25, china: 0.1, ads: 0.1, steam: 0.05, saturation: -0.15, opportunityVsFeasibility: [0.65, 0.35] },
   };
+  // fit.json: game nào "đúng hồ sơ" (casual/puzzle, cơ chế làm được một mình, không phải NPH lớn) để web lọc ở mọi tab
+  const fitMap = {};
+  for (const [k, a] of Object.entries(apps)) { if (a.ng) continue; const f = fitOf({ key: k, title: a.t, dev: a.d, genre: a.gn }, mech); if (f.fit) fitMap[k] = f.mechs; }
+  for (const x of ng.items || []) { if (fitMap[x.key]) continue; const f = fitOf({ key: x.key, title: x.title, dev: x.dev, genre: x.genre }, mech); if (f.fit) fitMap[x.key] = f.mechs; }
+  await writeJSON('fit.json', fitMap);
   const profile = await readJSON('config-profile.json', { pins: [] });
   try {
     report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews: await readJSON('reviews.json', {}) });

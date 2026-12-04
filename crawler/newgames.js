@@ -145,10 +145,21 @@ export async function crawlNewGames(date, apps, chart) {
     const g = (groups[c] ||= { key: c, name: x.title.split(/\s[-–—|:]\s|[:：|]/)[0].trim(), ios: 0, gplay: 0, devs: new Set() });
     g[x.store]++; g.devs.add((x.dev || '').toLowerCase());
   }
+  // gộp nhóm có tên là tiền tố của nhóm khác ("arrow" vào "arrow puzzle") để không bị tách đôi
+  const keys = Object.keys(groups).sort((a, b) => a.length - b.length);
+  for (const k of keys) {
+    const targets = keys.filter((o) => o !== k && groups[o] && o.startsWith(k + ' '));
+    if (!targets.length || !groups[k]) continue;
+    const t = groups[targets.sort((a, b) => groups[b].devs.size - groups[a].devs.size)[0]];
+    t.ios += groups[k].ios; t.gplay += groups[k].gplay; for (const d of groups[k].devs) t.devs.add(d);
+    (t.alias ||= []).push(k); delete groups[k];
+  }
+  const aliasOf = {};
+  for (const g of Object.values(groups)) for (const a of g.alias || []) aliasOf[a] = g.key;
   const trends = Object.values(groups).filter((g) => g.devs.size >= 3)
     .map((g) => ({ key: g.key, name: g.name, ios: g.ios, gplay: g.gplay, devs: g.devs.size })).sort((a, b) => b.devs - a.devs).slice(0, 40);
   const clusterOf = Object.fromEntries(trends.map((t) => [t.key, t.key]));
-  for (const x of items) x.cluster = clusterOf[coreTitle(x.title).replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim()] || null;
+  for (const x of items) { const c = coreTitle(x.title).replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim(); x.cluster = clusterOf[aliasOf[c] || c] || null; }
 
   // dọn cache: bỏ game quá hạn, giữ đánh dấu "old" để không lấy lại chi tiết
   for (const [k, e] of Object.entries(cache)) if (!e.old && e.rel && e.rel < cutoff) cache[k] = { old: 1 };
