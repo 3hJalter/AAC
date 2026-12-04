@@ -40,10 +40,16 @@ export async function fetchText(url, opts = {}, tries = 3) {
         headers: { 'user-agent': UA, ...(opts.headers || {}) },
         signal: AbortSignal.timeout(opts.timeout || 30000),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+      if (!res.ok) {
+        const body = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+        const err = new Error(`HTTP ${res.status} ${url.split('?')[0]} ${body}`);
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) { err.noRetry = true; throw err; }
+        throw err;
+      }
       return await res.text();
     } catch (e) {
       lastErr = e;
+      if (e.noRetry) break;
       await sleep(1000 * (i + 1) ** 2);
     }
   }

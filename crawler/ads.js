@@ -65,7 +65,14 @@ async function appleAds(iosId) {
 }
 
 /* ---------- Google Ads Transparency ---------- */
+let gQueue = Promise.resolve();
 async function gRpc(svc, req) {
+  // gọi tuần tự, giãn cách để tránh 429
+  const run = gQueue.then(() => gRpcRaw(svc, req)).finally(() => sleep(1500));
+  gQueue = run.catch(() => {});
+  return run;
+}
+async function gRpcRaw(svc, req) {
   const txt = await fetchText(`https://adstransparency.google.com/anji/_/rpc/${svc}?authuser=`, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'f.req=' + encodeURIComponent(JSON.stringify(req)),
   }, 2);
@@ -230,7 +237,7 @@ export async function crawlAds(date, apps, chart) {
         if (adv) found.push(...(await googleAds(adv)).map((x) => ({ ...x, gameName: `${adv.name} (mọi game)` })));
       } catch (err) { errs.push('Google: ' + err.message); }
     }
-    if (token) { try { found.push(...await metaAds(a.t, a.d, token)); } catch (err) { errs.push('Meta: ' + err.message.replace(token, '***')); } }
+    if (token) { try { found.push(...await metaAds(a.t, a.d, token)); } catch (err) { errs.push('Meta: ' + err.message.split(token).join('***').replace(/https:\/\/graph\.facebook\.com\S*/, '').trim()); } }
     if (tiktok) { try { found.push(...await tiktokAds(a.t, a.d)); } catch (err) { errs.push('TikTok: ' + err.message.slice(0, 160)); } }
     for (const x of found) {
       state.seen[x.id] ||= date;
