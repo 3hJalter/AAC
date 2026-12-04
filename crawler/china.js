@@ -58,8 +58,10 @@ async function taptap() {
   for (const [board] of CN_SOURCES.find((s) => s.key === 'taptap').boards) {
     const items = [];
     try {
-      for (let from = 0; from < 50; from += 25) {
-        const j = await fetchJSON(`https://www.taptap.cn/webapiv2/app-top/v2/hits?from=${from}&limit=25&platform=android&type_name=${board}&X-UA=${XUA}`);
+      // API chỉ nhận tối đa 15 game mỗi lần gọi
+      for (let from = 0; from < 60; from += 15) {
+        const j = await fetchJSON(`https://www.taptap.cn/webapiv2/app-top/v2/hits?from=${from}&limit=15&platform=android&type_name=${board}&X-UA=${XUA}`);
+        if (j.success === false) throw new Error(`TapTap từ chối: ${j.data?.error || 'invalid_request'}`);
         const list = j.data?.list || [];
         for (const x of list) {
           const a = x.app; if (!a) continue;
@@ -70,13 +72,13 @@ async function taptap() {
             stats: { score: a.stat?.rating?.score, fans: a.stat?.fans_count, reserve: a.stat?.reserve_count, reviews: a.stat?.review_count },
           });
         }
-        if (list.length < 25) break;
+        if (list.length < 15) break;
       }
       out[board] = items;
     } catch (e) { log('  ✗ TapTap', board, e.message); }
     await sleep(300);
   }
-  if (!Object.values(out).some((x) => x.length)) throw new Error('không lấy được bảng nào (TapTap thường chặn IP ngoài Trung Quốc/Việt Nam)');
+  if (!Object.values(out).some((x) => x.length)) throw new Error('không lấy được bảng nào');
   return out;
 }
 async function iosCn() {
