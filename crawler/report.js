@@ -203,6 +203,27 @@ export async function buildReport(date) {
   }
   if (mh.dates.length > 120) { const cut = mh.dates.length - 120; mh.dates.splice(0, cut); for (const s of Object.values(mh.series)) for (const a of Object.values(s)) a.splice(0, cut); }
   await writeJSON('reports/mechanics-history.json', mh);
+  // bản dễ đọc cho AI bất kỳ (Claude, ChatGPT...): link cố định reports/latest.md và reports/latest.json
+  await writeJSON('reports/latest.json', report);
+  const strip = (t) => String(t || '').replace(/<[^>]+>/g, '');
+  const L = [];
+  L.push(`# Báo cáo thị trường game mobile – ${date}`, '', `Người đọc: ${DEV_PROFILE}`, '', `Dữ liệu: bảng xếp hạng Google Play/App Store 5 nước (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh), game mới 60 ngày, quảng cáo (Apple/Google/Meta), Trung Quốc, Steam. Lịch sử: ${report.historyDays + 1} ngày.`, '');
+  L.push('## Điểm nổi bật', ...report.highlights.map((h) => `- ${strip(h.text)}`), '');
+  L.push('## Top 5 core gameplay đề xuất (điểm = 65% cơ hội thị trường + 35% khả thi khi làm một mình)');
+  report.proposals.forEach((p, i) => {
+    L.push('', `### ${i + 1}. ${p.name} – ${p.score} điểm (cơ hội ${p.opportunity}, khả thi ${p.feasibility}, kiếm tiền: ${p.monet})`, p.hook);
+    L.push(...p.why.map((w) => `- Vì sao: ${w}`), ...p.examples.map((e) => `- Ví dụ: ${e.text}`), ...p.risks.map((w) => `- Rủi ro: ${w}`), `- Hướng biến tấu: ${p.twists.join('; ')}`);
+  });
+  L.push('', '## Bảng tín hiệu 23 cơ chế', '', '| Cơ chế | Điểm | Cơ hội | Khả thi | Game trong chart | Top100 ±7 ngày | Tăng hạng | Game mới (nóng) | Studio clone | TQ | QC đang chạy |', '|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const m of rows) L.push(`| ${m.name} | ${m.score} | ${m.opportunity} | ${m.feasibility} | ${m.inCharts} | ${m.top100Delta ?? '–'} | ${m.climbers} | ${m.newGames} (${m.hotNewGames}) | ${m.cloneDevs} | ${m.china} | ${m.activeAds} |`);
+  L.push('', '## Game tiêu biểu theo cơ chế (top 5 mỗi cơ chế)');
+  for (const m of rows.slice(0, 12)) L.push(`- **${m.name}**: ${m.topGames.slice(0, 5).map((g) => `${g.title} #${g.rank} (${g.chart}, ${g.cc})`).join('; ') || 'không có'}`);
+  if (report.ai?.text) L.push('', '## Nhận định AI (tự động)', report.ai.text);
+  L.push('', '---', 'Dữ liệu chi tiết dạng JSON: reports/latest.json, newgames.json, ads.json, china.json, steam.json, news.json, reviews.json (cùng thư mục data/).');
+  const fsMod = await import('node:fs/promises');
+  const pathMod = await import('node:path');
+  const { DATA_DIR } = await import('./lib.js');
+  await fsMod.writeFile(pathMod.join(DATA_DIR, 'reports/latest.md'), L.join('\n'));
   await writeJSON(`reports/${date}.json`, report);
   const idx = await readJSON('reports/index.json', { dates: [] });
   idx.dates = [...new Set([date, ...idx.dates])].sort().reverse().slice(0, 120);
