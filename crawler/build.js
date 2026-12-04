@@ -4,4 +4,8 @@ await fs.rm('dist', { recursive: true, force: true });
 await fs.cp('site', 'dist', { recursive: true });
 await fs.cp(process.env.DATA_DIR || 'data', 'dist/data', { recursive: true }).catch(() => console.warn('Chưa có thư mục data/'));
 await fs.writeFile('dist/.nojekyll', '');
+// gắn phiên bản vào file giao diện để trình duyệt không dùng bản cũ trong bộ nhớ đệm sau mỗi lần cập nhật
+const v = (process.env.GITHUB_SHA || String(Date.now())).slice(0, 10);
+const html = await fs.readFile('dist/index.html', 'utf8');
+await fs.writeFile('dist/index.html', html.replace(/(href|src)="(style\.css|genre\.js|app\.js)"/g, `$1="$2?v=${v}"`));
 console.log('Đã build vào dist/');

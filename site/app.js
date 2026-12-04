@@ -1287,9 +1287,14 @@
   window.addEventListener('hashchange', () => { const tab = location.hash.replace('#/', ''); if (VIEWS[tab]) { S.tab = tab; save(); render(); window.scrollTo(0, 0); } });
 
   function applyTheme() { document.documentElement.dataset.theme = S.theme || 'auto'; const b = document.querySelector('[data-act=theme]'); if (b) b.textContent = { auto: '🌓', light: '☀️', dark: '🌙' }[S.theme || 'auto']; }
+  function bootError(e) {
+    console.error(e);
+    $('#status').textContent = '';
+    $('#main').innerHTML = `<div class="note">Không tải được dữ liệu (${esc(e?.message || e)}). Mạng chậm hoặc trang vừa cập nhật xong: bấm <button class="btn" onclick="location.reload()">Tải lại</button>. Nếu vẫn lỗi, thử Ctrl+F5.</div>`;
+  }
   (async function init() {
     applyTheme();
-    D.meta = await (await fetch('data/meta.json?t=' + Date.now())).json().catch(() => null);
+    D.meta = await fetch('data/meta.json?t=' + Date.now()).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!D.meta) { $('#main').innerHTML = '<div class="note">Chưa có dữ liệu. Chạy <code>npm run crawl</code> (hoặc <code>npm run mock</code> để thử) rồi tải lại trang.</div>'; $('#status').textContent = ''; return; }
     D.apps = (await load('apps.json')) || {};
     for (const a of Object.values(D.apps)) if (a.li) a.i = 'data/' + a.li;
@@ -1302,5 +1307,5 @@
     if (VIEWS[tab]) S.tab = tab; else location.replace('#/' + S.tab);
     renderStatus();
     render();
-  })();
+  })().catch(bootError);
 })();
