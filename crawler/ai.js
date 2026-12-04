@@ -27,12 +27,27 @@ export async function askAI(prompt, { json = false, maxTokens = 3000 } = {}) {
       }, 2));
       return { provider: 'Anthropic', model, text: (j.content || []).map((c) => c.text || '').join('') };
     }
-    const model = process.env.AI_MODEL || 'gemini-flash-latest';
+    // thử lần lượt các model; quá tải (503/429) thì chờ rồi thử lại, model không tồn tại (404) thì sang model kế
+    const models = [...new Set([process.env.AI_MODEL, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'].filter(Boolean))];
     const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}) } };
-    const j = JSON.parse(await fetchText(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gem}`, {
-      method: 'POST', timeout: 180000, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    }, 2));
-    return { provider: 'Google Gemini', model, text: (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('') };
+    let lastErr;
+    for (const model of models) {
+      for (const wait of [0, 20000, 60000]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        try {
+          const j = JSON.parse(await fetchText(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gem}`, {
+            method: 'POST', timeout: 180000, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+          }, 1));
+          const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+          if (!text) throw new Error(`HTTP 200 trả về rỗng (${j.candidates?.[0]?.finishReason || 'không rõ lý do'})`);
+          return { provider: 'Google Gemini', model, text };
+        } catch (e) {
+          lastErr = e;
+          if (!/HTTP (503|429|500)|rỗng/.test(e.message)) break; // lỗi khác (vd 404 model không có) -> sang model kế
+        }
+      }
+    }
+    throw lastErr;
   } catch (e) {
     throw new Error(hide(e.message));
   }
