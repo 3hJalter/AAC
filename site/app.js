@@ -1076,7 +1076,7 @@
         <span><b>${(ng?.items || []).filter((x) => x.age <= 7 && isFit(x.key)).length}</b> game mới trong 7 ngày</span>
         <span><b>${fmt((ads?.items || []).filter((x) => x.active).length)}</b> quảng cáo đang chạy</span>
         <a href="#/health" class="${bad.length ? 'down' : ''}">${bad.length ? `${bad.length} nguồn đang lỗi` : 'Mọi nguồn dữ liệu chạy tốt'}</a></div>`;
-    if (!B) return status + '<div class="note">Bản tin hôm nay chưa có. Bản tin được tạo sau mỗi lần cập nhật dữ liệu (khoảng 8:30 sáng).</div>';
+    if (!B) return status + '<div class="note">Bản tin hôm nay chưa có. Bản tin được tạo sau mỗi lần cập nhật dữ liệu (lịch 7:27 sáng, GitHub có thể chạy trễ).</div>';
     const concept = (c, i) => `<div class="concept"><h3>${B.concepts.length > 1 ? `Concept ${i + 1}: ` : ''}${esc(c.name)}</h3><dl>
         <dt>Core loop</dt><dd>${esc(c.core)}</dd><dt>Meta loop</dt><dd>${esc(c.meta)}</dd>
         ${c.ref ? `<dt>Tham chiếu</dt><dd>${esc(c.ref)}</dd>` : ''}${c.why ? `<dt>Vì sao lúc này</dt><dd>${esc(c.why)}</dd>` : ''}

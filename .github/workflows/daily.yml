@@ -6,7 +6,9 @@ name: Crawl & deploy
 # Phần build + đưa lên GitHub Pages luôn chạy trên máy chủ GitHub.
 on:
   schedule:
-    - cron: '17 1 * * *'   # 08:17 giờ Việt Nam mỗi ngày
+    # 07:27 giờ Việt Nam (00:27 UTC). Lịch của GitHub có thể trễ (có hôm vài tiếng); muốn đúng giờ thì
+    # dùng dịch vụ hẹn giờ bên ngoài gọi "Run workflow" (xem README). Lần chạy theo lịch tự bỏ qua nếu hôm nay đã cập nhật.
+    - cron: '27 0 * * *'
   workflow_dispatch:        # nút "Run workflow" để cập nhật ngay
   push:
     branches: [main]
@@ -22,8 +24,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Lần chạy theo lịch: bỏ qua nếu dữ liệu hôm nay (giờ VN) đã có, tránh chạy 2 lần khi đã có trình hẹn giờ bên ngoài bấm trước
+  check:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      done: ${{ steps.c.outputs.done }}
+    steps:
+      - id: c
+        run: |
+          today=$(TZ=Asia/Ho_Chi_Minh date +%F)
+          last=$(curl -fsSL "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/meta.json?t=$(date +%s)" | grep -o '"finished":"[^"]*"' | cut -d'"' -f4 || true)
+          lastvn=$( [ -n "$last" ] && TZ=Asia/Ho_Chi_Minh date -d "$last" +%F || echo none )
+          echo "Hôm nay $today, lần cập nhật gần nhất $last ($lastvn)"
+          if [ "$lastvn" = "$today" ]; then echo "done=true" >> "$GITHUB_OUTPUT"; else echo "done=false" >> "$GITHUB_OUTPUT"; fi
+
   crawl:
-    if: github.event_name != 'push'
+    needs: check
+    if: always() && github.event_name != 'push' && needs.check.outputs.done != 'true'
     runs-on: ${{ vars.CRAWL_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 150
     defaults:

@@ -71,7 +71,7 @@ Mỗi sáng sau khi crawl xong: điểm nổi bật, top 3 đề xuất, game đ
 4. Vào tab **Actions → Crawl & deploy → Run workflow** để chạy lần đầu (lần đầu mất khoảng 20–40 phút vì phải lấy chi tiết của mọi game; các lần sau nhanh hơn).
 5. Mở `https://<tên-github>.github.io/<tên-repo>/`.
 
-Sau đó workflow tự chạy mỗi ngày lúc 08:17 giờ Việt Nam. Các tab so sánh (tăng hạng, mới vào…) cần **ít nhất 2 ngày** dữ liệu mới có nội dung.
+Sau đó workflow tự chạy mỗi ngày lúc 07:27 giờ Việt Nam (lịch của GitHub có thể trễ vài tiếng; muốn đúng giờ thì dùng dịch vụ hẹn giờ bên ngoài gọi API "Run workflow" – lần chạy theo lịch sẽ tự bỏ qua nếu hôm nay đã cập nhật). Các tab so sánh (tăng hạng, mới vào…) cần **ít nhất 2 ngày** dữ liệu mới có nội dung.
 
 Dữ liệu được lưu ở nhánh `data` (ghi đè mỗi ngày nên repo không phình to).
 
