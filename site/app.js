@@ -833,22 +833,25 @@
     if (!d?.boards) return '<div class="note">Chưa có dữ liệu Steam.</div>';
     const boards = (d.boardList || []).filter((b) => d.boards[b.key]);
     if (!d.boards[T.list]) T.list = boards[0]?.key;
-    const b = d.boards[T.list] || { ids: [] };
-    let rows = b.ids.map((id, n) => ({ id, rank: n + 1, prev: b.prev?.[id], g: d.games[id] || {} }));
+    const q = (T.q || '').trim().toLowerCase();
+    // có từ khoá: tìm trong TẤT CẢ các bảng (không chỉ bảng đang chọn), ghi kèm game nằm ở bảng nào
+    const where = {};
+    for (const x of boards) for (const [n, id] of d.boards[x.key].ids.entries()) (where[id] ||= []).push(`${x.name} #${n + 1}`);
+    const b = q ? { ids: Object.keys(d.games).filter((id) => `${d.games[id].name} ${d.games[id].dev} ${d.games[id].pub}`.toLowerCase().includes(q)) } : d.boards[T.list] || { ids: [] };
+    let rows = b.ids.map((id, n) => ({ id, rank: n + 1, prev: q ? undefined : b.prev?.[id], g: d.games[id] || {} }));
     const tagCount = {};
     for (const r of rows) for (const t of r.g.tags || []) tagCount[t] = (tagCount[t] || 0) + 1;
     if (T.tag) rows = rows.filter((r) => (r.g.tags || []).includes(T.tag));
     const sg = D.cache['tags.json']?.steam;
     if (sg && T.ug) rows = rows.filter((r) => sg[r.id] === T.ug);
     if (T.fresh) rows = rows.filter((r) => /^\d{4}-/.test(r.g.rel || '') && daysAgo(r.g.rel, d.updated) <= (d.freshDays || 30));
-    const q = (T.q || '').trim().toLowerCase();
-    if (q) rows = rows.filter((r) => `${r.g.name} ${r.g.dev} ${r.g.pub}`.toLowerCase().includes(q));
     const desc = { topsellers: `Top bán chạy trong tuần trên Steam (doanh thu, cửa hàng Mỹ), như Steam Charts nhưng chỉ tính game. Tuần bắt đầu ${dmy(b.week)}.`, mostplayed: 'Số người chơi cùng lúc cao nhất hôm qua.', trending: 'Game mới ra được nhiều người quan tâm.', upcoming: 'Game sắp ra mắt được thêm vào danh sách mong muốn nhiều.' }[T.list] || '';
     return `<p class="desc muted">Game trên Steam toàn cầu (cửa hàng Mỹ). Dữ liệu lấy qua API Steam; trang store.steampowered.com có thể cần VPN ở Việt Nam. Cập nhật ${dmy(d.updated)}.</p>
       <div class="filters">${seg('steam.list', boards.map((x) => [x.key, x.name]), 'Bảng')}</div>
       <div class="filters">${sg ? sel('steam.ug', [['', 'Mọi thể loại'], ...D.tagDefs.genres.filter((g) => Object.values(sg).includes(g.key)).map((g) => [g.key, g.name])], 'Thể loại (chung mọi tab)') : ''}${sel('steam.tag', [['', 'Mọi tag'], ...Object.entries(tagCount).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, `${t} (${n})`])], 'Tag')}
         ${search('steam.q', 'Tên game, studio…')} ${chk('steam.fresh', `Chỉ game mới ra (${d.freshDays || 30} ngày)`)}</div>
-      <p class="desc muted">${esc(desc)} ${rows.length}/${b.ids.length} game.</p>
+      <p class="desc muted">${q ? `Tìm "${esc(T.q)}" trong cả ${boards.length} bảng (${Object.keys(d.games).length} game đang theo dõi): ${rows.length} kết quả.` : `${esc(desc)} ${rows.length}/${b.ids.length} game.`}
+        ${q ? ` Không thấy game bạn cần? Web chỉ lưu game đang nằm trong ${boards.length} bảng trên: <a target="_blank" rel="noopener" href="https://store.steampowered.com/search/?term=${encodeURIComponent(T.q)}">tìm "${esc(T.q)}" trực tiếp trên Steam</a> hoặc <a target="_blank" rel="noopener" href="https://steamdb.info/search/?a=app&q=${encodeURIComponent(T.q)}">SteamDB</a>.` : ''}</p>
       <table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th>Tag</th><th class="num">Đánh giá</th><th>Phát hành</th><th class="num">Giá</th>${b.peak ? '<th class="num">Đỉnh người chơi</th>' : ''}<th></th></tr></thead><tbody>
       ${rows.map((r) => { const g = r.g; const dd = r.prev ? r.prev - r.rank : null; return `<tr>
         <td class="num"><b>${r.rank}</b></td><td class="num">${r.prev === undefined ? '' : r.prev == null ? '<span class="pill nw">MỚI</span>' : dd > 0 ? `<span class="up">▲${dd}</span>` : dd < 0 ? `<span class="down">▼${-dd}</span>` : '–'}</td>
@@ -857,7 +860,7 @@
         <td class="num ${g.pct >= 80 ? 'up' : g.pct != null && g.pct < 60 ? 'down' : ''}">${g.pct != null ? g.pct + '%' : '–'}<div class="gd">${fmt(g.reviews)} đánh giá</div></td>
         <td class="gd">${esc(g.rel || '')}</td><td class="num">${esc(g.price || '')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}</td>
         ${b.peak ? `<td class="num">${fmt(b.peak[r.id])}</td>` : ''}
-        <td class="gd">${b.weeks ? `${b.weeks[r.id]} tuần trên bảng${b.prev?.[r.id] ? ` · tuần trước #${b.prev[r.id]}` : ''}<br>` : ''}${g.trailer ? `<a href="#" data-mp4="${esc(g.trailer)}">▶ Trailer</a> · ` : ''}<a target="_blank" rel="noopener" href="https://steamdb.info/app/${r.id}/">SteamDB</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((g.name || '') + ' gameplay')}">YouTube</a> · <a target="_blank" rel="noopener" href="https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}">Bilibili</a></td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">Không có.</td></tr>'}
+        <td class="gd">${q && where[r.id] ? `${esc(where[r.id].join(', '))}<br>` : ''}${b.weeks ? `${b.weeks[r.id]} tuần trên bảng${b.prev?.[r.id] ? ` · tuần trước #${b.prev[r.id]}` : ''}<br>` : ''}${g.trailer ? `<a href="#" data-mp4="${esc(g.trailer)}">▶ Trailer</a> · ` : ''}<a target="_blank" rel="noopener" href="https://steamdb.info/app/${r.id}/">SteamDB</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((g.name || '') + ' gameplay')}">YouTube</a> · <a target="_blank" rel="noopener" href="https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}">Bilibili</a></td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">Không có.</td></tr>'}
       </tbody></table>`;
   }
 
