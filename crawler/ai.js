@@ -4,6 +4,26 @@ import { fetchText } from './lib.js';
 export const aiEnabled = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
 export const aiName = () => (process.env.ANTHROPIC_API_KEY ? 'Anthropic' : process.env.GEMINI_API_KEY ? 'Google Gemini' : null);
 let calls = 0;
+const DEAD = new Set();          // model trả 404/403/400 trong lần chạy này
+const NO_THINK_CFG = new Set();  // model không nhận thinkingConfig
+let GOOD = null;                 // model đã gọi thành công gần nhất → thử trước
+let LIST = null;
+const FALLBACK = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+// Danh sách model Flash đang có (API ListModels), bản mới nhất trước, bản thường trước bản Lite
+async function geminiModels(key) {
+  if (!LIST) {
+    let found = [];
+    try {
+      const j = JSON.parse(await fetchText(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${key}`, { timeout: 30000 }, 1));
+      found = (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => m.name.replace(/^models\//, '')).filter((n) => /^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n))
+        .sort((a, b) => parseFloat(b.split('-')[1]) - parseFloat(a.split('-')[1]) || a.length - b.length);
+    } catch { /* không lấy được danh sách → dùng danh sách dự phòng */ }
+    LIST = [...new Set([process.env.AI_MODEL, ...found.slice(0, 4), ...FALLBACK].filter(Boolean))];
+  }
+  return GOOD ? [GOOD, ...LIST.filter((m) => m !== GOOD)] : LIST;
+}
+export const aiModelList = () => LIST;
 const MAX_CALLS = Number(process.env.AI_MAX_CALLS || 40); // giới hạn số lần gọi mỗi lần chạy
 
 function hide(msg) {
@@ -27,27 +47,35 @@ export async function askAI(prompt, { json = false, maxTokens = 3000 } = {}) {
       }, 2));
       return { provider: 'Anthropic', model, text: (j.content || []).map((c) => c.text || '').join('') };
     }
-    // thử lần lượt các model; quá tải (503/429) thì chờ rồi thử lại, model không tồn tại (404) thì sang model kế
-    const models = [...new Set([process.env.AI_MODEL, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'].filter(Boolean))];
-    const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}) } };
-    let lastErr;
+    // Model Gemini thay đổi liên tục (2.5 Flash đã khoá với tài khoản mới) → hỏi API danh sách model đang có rồi chọn bản Flash mới nhất.
+    const models = await geminiModels(gem);
+    const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Math.max(maxTokens, 8192), ...(json ? { responseMimeType: 'application/json' } : {}) } };
+    const errs = [];
     for (const model of models) {
+      if (DEAD.has(model)) continue;
       for (const wait of [0, 20000, 60000]) {
         if (wait) await new Promise((r) => setTimeout(r, wait));
         try {
+          // Gemini 3.x mặc định "suy nghĩ" khá nhiều, ăn hết token trả lời → hạ mức suy nghĩ
+          const b2 = /gemini-3/.test(model) && !NO_THINK_CFG.has(model) ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } } : body;
           const j = JSON.parse(await fetchText(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gem}`, {
-            method: 'POST', timeout: 180000, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+            method: 'POST', timeout: 180000, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b2),
           }, 1));
-          const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+          const text = (j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
           if (!text) throw new Error(`HTTP 200 trả về rỗng (${j.candidates?.[0]?.finishReason || 'không rõ lý do'})`);
+          GOOD = model;
           return { provider: 'Google Gemini', model, text };
         } catch (e) {
-          lastErr = e;
-          if (!/HTTP (503|429|500)|rỗng/.test(e.message)) break; // lỗi khác (vd 404 model không có) -> sang model kế
+          const m = hide(e.message);
+          if (/HTTP 400/.test(m) && /thinking/i.test(m) && !NO_THINK_CFG.has(model)) { NO_THINK_CFG.add(model); continue; }
+          errs.push(`${model}: ${m.replace(/https:\/\/\S+/, '').slice(0, 160)}`);
+          if (/HTTP (404|403|400)/.test(m)) { DEAD.add(model); break; } // model không có / không được dùng → bỏ qua trong cả lần chạy
+          if (!/HTTP (503|429|500)|rỗng/.test(m)) break;
         }
       }
     }
-    throw lastErr;
+    // báo lỗi của TẤT CẢ model đã thử (trước đây chỉ thấy lỗi của model cuối nên khó biết nguyên nhân thật)
+    throw new Error(errs.length ? errs.join(' | ') : 'không có model Gemini nào dùng được');
   } catch (e) {
     throw new Error(hide(e.message));
   }

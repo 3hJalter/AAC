@@ -39,7 +39,6 @@ export const NEWS_FEEDS = [
   { name: 'GamesIndustry.biz', url: 'https://www.gamesindustry.biz/feed' },
   { name: 'Game Developer', url: 'https://www.gamedeveloper.com/rss.xml' },
   { name: 'Deconstructor of Fun', url: 'https://www.deconstructoroffun.com/blog?format=rss' },
-  { name: 'GameDev Reports', url: 'https://gamedevreports.substack.com/feed' },
   { name: 'Pocket Gamer', url: 'https://www.pocketgamer.com/rss/' },
 ];
 
