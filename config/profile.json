@@ -1,10 +1,10 @@
 {
   "description": "Nhà phát triển game indie làm một mình, đang tìm core gameplay cho game mobile màn hình dọc, điều khiển dễ (1 ngón), có 2 vòng lặp (core + meta), làm prototype trước rồi mới mở rộng, hướng tới thương mại hoá.",
-  "pins": ["pathrpg"],
+  "pins": [],
   "likes": [],
   "hides": [],
-  "art": "low",
-  "threeD": false,
+  "art": "mid",
+  "threeD": true,
   "weeks": 4,
   "maxBuild": 3,
   "minFeasibility": 70,
