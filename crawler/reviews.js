@@ -54,6 +54,14 @@ async function fetchReviews(key) {
   return out;
 }
 
+// AI đôi khi trả chuỗi thay vì mảng, hoặc tách thành doDifferently, doDifferently2, doDifferently3
+const toList = (v) => [].concat(v ?? []).filter((x) => typeof x === 'string' && x.trim());
+export function cleanAi(d, provider) {
+  const all = (name) => Object.keys(d).filter((k) => new RegExp(`^${name}\\d*$`).test(k)).sort().flatMap((k) => toList(d[k])).slice(0, 3);
+  const diff = all('doDifferently');
+  return { summary: String(d.summary || ''), likes: all('likes'), dislikes: all('dislikes'), requests: all('requests'), opportunities: diff.length ? diff : all('opportunities'), provider };
+}
+
 export async function crawlReviews(date, apps, chart) {
   const old = await readJSON('reviews.json', { games: {} });
   const games = old.games || {};
@@ -105,7 +113,7 @@ Phân tích bằng tiếng Việt, trả về JSON đúng dạng:
 Mỗi ý dưới 20 từ, cụ thể, chỉ dựa trên nội dung review, không chung chung.
 REVIEW:
 ${sample}`, { maxTokens: 1500 });
-          if (r?.data) g.ai = { ...r.data, opportunities: r.data.doDifferently || r.data.opportunities || [], provider: r.provider };
+          if (r?.data) g.ai = cleanAi(r.data, r.provider);
         } catch (e) { g.aiError = aiError(e); }
       }
       games[c.key] = g; n++;
@@ -121,7 +129,7 @@ ${sample}`, { maxTokens: 1500 });
       const b = (byMech[m] ||= { key: m, name: MN[m], games: [], nLow: 0, topics: {}, ideas: [] });
       b.games.push(g.title); b.nLow += g.nLow;
       for (const t of g.topics) (b.topics[t.k] ||= { k: t.k, name: t.name, n: 0 }).n += t.n;
-      for (const o of g.ai?.opportunities || []) b.ideas.push(`${o} (${g.title})`);
+      for (const o of toList(g.ai?.opportunities)) b.ideas.push(`${o} (${g.title})`);
     }
   }
   const mechs = Object.values(byMech).map((b) => ({ ...b, topics: Object.values(b.topics).map((t) => ({ ...t, pct: Math.round((t.n / (b.nLow || 1)) * 100) })).sort((a, c) => c.n - a.n).slice(0, 4), ideas: b.ideas.slice(0, 4) }))

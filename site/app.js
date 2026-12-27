@@ -1305,7 +1305,7 @@
       <p class="desc muted">${list.length} game · làm mới mỗi 3 ngày · ${d.ai ? 'tóm tắt AI từ khoảng 100–150 review mới nhất' : 'thêm GEMINI_API_KEY để có tóm tắt AI'}.</p>
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(380px,1fr))">${list.map((g) => {
         const total = g.dist.reduce((a, b) => a + b, 0) || 1;
-        const L = (arr, cls = '') => (arr || []).map((x) => `<li class="${cls}">${esc(x)}</li>`).join('');
+        const L = (arr, cls = '') => [].concat(arr || []).map((x) => `<li class="${cls}">${esc(x)}</li>`).join('');
         const lowPct = Math.round(((g.dist[0] + g.dist[1]) / total) * 100);
         return `<div class="card"><div class="row" style="justify-content:space-between"><div class="gr" data-app="${esc(g.key)}" style="padding:0">${icon(D.apps[g.key]?.i, 'sm')}<div><div class="gt">${esc(g.title)}</div><div class="gd">${esc(g.why)}${(g.mechs || []).length ? ` · ${esc(g.mechs.map((k) => mechName(k)).join(', '))}` : ''} · ${g.count} review · ${dmy(g.updated)}</div></div></div><b style="font-size:18px">${g.avg}★</b></div>
           <div class="gd" style="margin:6px 0">${lowPct}% review là 1–2★ ${bar(lowPct)}</div>
