@@ -5,14 +5,14 @@ Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ li�
 
 ## Có gì
 
-| Tab | Nội dung | Nguồn |
+| Trang | Nội dung | Nguồn |
 |---|---|---|
-| Tổng quan | Game nổi bật trên nhiều bảng, tăng hạng mạnh, mới vào top 50, rớt hạng. Chọn được ngày cũ | Google Play + App Store |
-| Tóm tắt | Tóm tắt từng ngày (xem lại ngày cũ), kiểu game đang lên trong top 100, NPH nổi bật | (tính từ bảng xếp hạng) |
-| Báo cáo & đề xuất | Báo cáo tự tạo mỗi ngày (lưu lại để xem ngày cũ, in/lưu PDF): điểm nổi bật, **chấm điểm các cơ chế core gameplay** theo tín hiệu chart / game mới / clone / TQ / quảng cáo / Steam, kết hợp độ khả thi khi làm một mình → **top 5 core gameplay đề xuất prototype** (lý do, ví dụ, rủi ro, hướng biến tấu, kế hoạch 2 tuần); tuỳ chọn nhận định AI | (tổng hợp từ mọi nguồn) |
-| Bảng xếp hạng | Bảng đầy đủ theo store / danh mục / quốc gia, điểm tổng hợp, số ngày trong bảng, "theo dõi từ" | Google Play + App Store |
+| Hôm nay › Báo cáo | Thay đổi thật sự trong ngày (không có gì thì nói rõ), 3 game chơi thử kèm câu hỏi riêng, 1–2 **hướng nên thử của tuần** (đọc mô tả, ảnh store, đánh giá của 3 game tham chiếu), chấm lại gợi ý cũ sau 7 và 14 ngày. Xem lại được ngày cũ | (tổng hợp từ mọi nguồn) |
+| Hôm nay › Biến động | Game tăng / giảm hạng, mới vào top 50, cơ chế đang lên trong top 100. Chọn được ngày | Google Play + App Store |
+| Khám phá › Thể loại, Cơ chế | Biểu đồ bong bóng (số studio đang làm × tỉ lệ game mới tăng mạnh), bảng điểm, hướng lai, trang chi tiết từng cơ chế | (tổng hợp từ mọi nguồn) |
+| Bảng xếp hạng | Bảng đầy đủ theo store / danh mục / quốc gia, đường hạng, số ngày trong bảng | Google Play + App Store |
 | Nhà phát hành | Danh sách NPH theo dõi (`config/publishers.json`), game mới họ vừa đưa lên store (kể cả chưa vào chart); thống kê NPH từ chart | Google Play developer + iTunes lookup |
-| Tin ngành | Tin RSS, gắn chủ đề, nhận diện bài nhắc game đang trong chart | PocketGamer.biz, Pocket Gamer, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun, GameDev Reports |
+| Tin chọn lọc | Tin RSS được chấm mức liên quan (thể loại puzzle / idle / mô phỏng, số liệu thị trường, quảng cáo, kiếm tiền, chính sách store); tin không đủ điểm bị bỏ, tối đa 5 tin nên đọc | PocketGamer.biz, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun, GameDev Reports |
 | Game mới | Quét gần 60 từ khoá thể loại (puzzle, idle/mô phỏng) trên từng store + "game tương tự" của Google Play; tốc độ lượt cài, đà tăng (phân vị); **kiểu game đang bị clone** | Google Play search/similar + iTunes Search API |
 | Quảng cáo | Kho quảng cáo chung, chấm điểm theo số ngày chạy / thứ tự hiển thị / bản nhân / nền tảng; xem video. Trang chi tiết game có các quảng cáo đã thu thập + link tra nhanh TikTok Top Ads, TikTok/Meta/Google/Apple Ad Library, Sensor Tower, AppGrowing | Apple Ad Repository (API chính thức), Google Ads Transparency, Meta Ad Library (cần `META_TOKEN`), TikTok Commercial Content API (cần được duyệt) |
 | Playable | Playable ad HTML5 **chơi thử ngay trên trang** (xoay ngang/dọc, chơi lại), khớp với game trong chart; video gameplay | Showcase công khai của Playable Factory, Playin, Playturbo, MarketJS… ; YouTube (tuỳ chọn) |
@@ -23,11 +23,13 @@ Theo dõi 5 quốc gia (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh) × danh mục
 
 Kiểu game (Sort/Tidy, Screw, Tile match, Merge…) được **đoán theo tên game**, sửa luật trong `site/genre.js`.
 
-### Báo cáo & đề xuất core gameplay
+### Báo cáo và hướng của tuần
 
 - Danh sách cơ chế, cách nhận diện theo tên game và **hồ sơ khả thi** (hợp màn hình dọc, độ đơn giản điều khiển, độ khó làm một mình, hợp meta loop) nằm trong `crawler/mechanics.js`. Đây là ước lượng chủ quan, sửa theo kinh nghiệm của bạn.
 - Trọng số điểm nằm trong `crawler/report.js`. Điểm "đang lên" cần vài ngày lịch sử mới chính xác.
-- Nhận định AI (tuỳ chọn): thêm secret `GEMINI_API_KEY` (miễn phí tại aistudio.google.com) hoặc `ANTHROPIC_API_KEY`. Đổi model bằng biến repo `AI_MODEL`. Mô tả người đọc dùng cho AI: `DEV_PROFILE` trong `crawler/config.js`.
+- Hướng của tuần (`crawler/insight.js`) đổi mỗi thứ Hai, mỗi nhóm trong `FOCUS_GROUPS` (`crawler/config.js`) một hướng, lưu ở `data/reports/focus.json`. Phần phân tích và câu hỏi chơi thử cần secret `GEMINI_API_KEY` (miễn phí tại aistudio.google.com) hoặc `ANTHROPIC_API_KEY`; không có thì vẫn hiện số liệu, ảnh và đánh giá. Đổi model bằng biến repo `AI_MODEL`, mô tả người đọc: `DEV_PROFILE`.
+- Chấm gợi ý cũ: so tốc độ tăng của game sau 7 / 14 ngày với lúc gợi ý, đặt cạnh mức chung của game mới. App Store chỉ tính khi hai lần đo cùng một nước.
+- Từ khoá và điểm lọc tin: `NEWS_TOPICS` trong `crawler/extras.js`.
 
 ### Theo dõi nhà phát hành
 
@@ -35,22 +37,22 @@ Mở một game bất kỳ → bấm **"+ Theo dõi nhà phát hành"**. Nút n�
 
 ## Các công cụ (bản mở rộng)
 
-Menu chia 7 nhóm: **Trang chủ** (dashboard) · **Thị trường** (Tổng quan, Tóm tắt, Bảng xếp hạng, Cơ chế gameplay) · **Game mới** (Game mới, Nhà phát hành) · **Đối thủ** (Đang theo dõi, So sánh, Đánh giá người chơi) · **Quảng cáo** (Quảng cáo, Playable) · **Quốc tế** (Trung Quốc, Steam) · **Báo cáo** (Báo cáo & đề xuất, Sổ ý tưởng, Tin ngành, Tình trạng nguồn).
+Menu có 5 mục, mỗi mục có vài trang con ở đầu trang: **Hôm nay** (Báo cáo, Biến động, Tin chọn lọc) · **Khám phá** (Thể loại, Cơ chế, Game mới) · **Bảng xếp hạng** (Mobile, Trung Quốc, Steam) · **Đối thủ** (Quảng cáo, Playable & video, Đánh giá, Nhà phát hành) · **Của tôi** (Theo dõi, So sánh, Sổ ý tưởng). Tình trạng nguồn nằm ở cuối menu.
 
 - **Theo dõi game**: mở một game → "☆ Theo dõi game" (lưu trên trình duyệt). Bấm thêm "🔔 Nhận cảnh báo" để lưu vào `config/watchlist.json` (qua issue, giống theo dõi NPH) → có cảnh báo hằng ngày khi game tăng/giảm hạng, vào/rời bảng.
 - **So sánh**: "⇄ So sánh" tối đa 3 game: hạng, rating, lượt cài, đánh giá mới/ngày, ước lượng lượt tải/ngày (thô), quảng cáo, người chơi nói gì, biểu đồ hạng.
 - **Đánh giá người chơi**: crawler lấy review mới của game đang theo dõi, game tăng hạng mạnh và game mới nóng (làm mới mỗi 3 ngày). Có key AI thì tóm tắt thích / chê / mong muốn / cơ hội cho game cạnh tranh.
 - **Cơ chế gameplay**: trang chi tiết từng cơ chế: xu hướng theo ngày, game tiêu biểu, game mới, quảng cáo, playable.
-- **Cá nhân hoá đề xuất**: trong Báo cáo → "⚙ Hồ sơ của bạn" (khả năng art, 2D/3D, thời gian prototype, cơ chế thích / ẩn). Lưu trên trình duyệt.
+- **Cá nhân hoá**: "Hồ sơ của bạn" ở cuối menu (khả năng art, 2D/3D, thời gian prototype, cơ chế thích / ẩn). Lưu trên trình duyệt.
 - **Sổ ý tưởng**: lưu concept từ báo cáo, ghi core/meta loop, trạng thái (ý tưởng → prototype → test → làm tiếp / bỏ), xuất/nhập JSON. Lưu trên trình duyệt, nên xuất JSON để sao lưu.
-- **Tình trạng nguồn**: từng nguồn ổn hay lỗi, số ngày lỗi liên tiếp.
-- **AI (tuỳ chọn, `GEMINI_API_KEY` miễn phí)**: nhận định báo cáo, phân loại cơ chế chính xác hơn (đọc mô tả store), tóm tắt review, chọn 5 tin nên đọc.
+- **Tình trạng nguồn**: chia theo đang lỗi / lấy thiếu / cần bạn xử lý / chạy tốt.
+- **AI (tuỳ chọn, `GEMINI_API_KEY` miễn phí)**: phân tích hướng của tuần, câu hỏi chơi thử, phân loại cơ chế chính xác hơn (đọc mô tả store), tóm tắt review, chọn tối đa 5 tin nên đọc.
 - Icon game được lưu về dữ liệu (không phụ thuộc link store); playable chưa có ảnh được chụp tự động.
 - Giao diện sáng / tối (nút 🌓), dùng được trên điện thoại.
 
 ### Thông báo hằng ngày (Telegram / email)
 
-Mỗi sáng sau khi crawl xong: điểm nổi bật, top 3 đề xuất, game đang theo dõi tăng/giảm hạng, NPH theo dõi vừa ra game, cơ chế đang ghim (`config/profile.json` → `pins`), nguồn lỗi từ 2 ngày liền.
+Mỗi sáng sau khi crawl xong: thay đổi trong ngày, 3 game chơi thử, hướng của tuần, kết quả chấm gợi ý cũ, game đang theo dõi tăng/giảm hạng, NPH theo dõi vừa ra game, cơ chế đang ghim (`config/profile.json` → `pins`), nguồn lỗi từ 2 ngày liền.
 
 **Telegram** (khuyên dùng):
 1. Trong Telegram, nhắn **@BotFather** → `/newbot` → đặt tên → nhận **token**.
@@ -128,10 +130,10 @@ Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Googl
 
 ```
 crawler/   run.js (điểm vào) · charts.js · details.js · newgames.js · publishers.js · ads.js · playables.js · plthumbs.js
-           china.js · steam.js · extras.js (tin, video) · reviews.js · aimech.js · ai.js · report.js · mechanics.js
+           china.js · steam.js · extras.js (tin, video) · reviews.js · aimech.js · ai.js · report.js · brief.js · insight.js · mechanics.js
            icons.js · health.js · notify.js · follow.js · config.js · mock.js · build.js
 config/    publishers.json (NPH theo dõi) · watchlist.json (game theo dõi) · profile.json (cơ chế ghim cho cảnh báo)
-site/      index.html · app.js · genre.js · style.css   (giao diện tĩnh, không cần build)
+site/      index.html · app.js · charts.js · genre.js · style.css   (giao diện tĩnh, không cần build)
 data/      meta.json · apps.json · history/<quốc gia>.json · news/steam/china/ads/videos.json
 ```
 

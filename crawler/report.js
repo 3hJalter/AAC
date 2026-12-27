@@ -3,9 +3,9 @@
 import { COUNTRIES, CATEGORIES, COLLECTIONS } from './config.js';
 import { profileText, getProfile } from './profile.js';
 import { readJSON, writeJSON, log, daysBetween } from './lib.js';
-import { askAI, aiEnabled, aiName, aiError } from './ai.js';
 import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
-import { buildBrief, briefMarkdown, BIG_PUBS, fitOf } from './brief.js';
+import { buildBrief, reportMarkdown, laneOf, BIG_PUBS, fitOf } from './brief.js';
+import { dailyChanges, weeklyFocus, specificQuestions, scorecard } from './insight.js';
 import { buildGenreMarket } from './genremarket.js';
 
 const STORE = { gplay: 'Google Play', ios: 'App Store' };
@@ -39,11 +39,12 @@ async function chartSignals(apps) {
         const a = apps[k]; if (!a || a.ng) continue;
         {
           const now0 = arr[i] || 0, wk0 = w >= 0 ? arr[w] || 0 : 0;
-          const o = (info[k] ||= { best: null, cats: new Set(), t100: false, t100c: false, t100w: false, us100: false });
+          const o = (info[k] ||= { best: null, bestc: null, cats: new Set(), t100: false, t100c: false, t100w: false, us100: false });
           const cat = ck.split('.')[1];
           if (now0) {
             if (cat && cat !== 'all') o.cats.add(cat);
             if (!o.best || now0 < o.best.rank) o.best = { rank: now0, ck, cc: c.code };
+            if (hasWeek && (!o.bestc || now0 < o.bestc.rank)) o.bestc = { rank: now0, cc: c.code, label: chartLabel(ck) };
             if (now0 <= 100) { o.t100 = true; if (hasWeek) o.t100c = true; if (c.code === 'us') o.us100 = true; }
           }
           if (wk0 && wk0 <= 100) o.t100w = true;
@@ -73,33 +74,6 @@ async function chartSignals(apps) {
 
 // use[i] = false: không lấy giá trị đó làm mốc 100% (cơ chế noPropose), để nhóm ngoài tầm không kéo thấp điểm các cơ chế khác
 function norm(values, use) { const mx = Math.max(...values.filter((_, i) => use[i]), 0); return values.map((v) => (mx > 0 ? Math.min(1, v / mx) : 0)); }
-
-async function aiNarrative(report) {
-  if (!aiEnabled()) return null;
-  const compact = {
-    date: report.date, profile: profileText(),
-    highlights: report.highlights.map((h) => h.text.replace(/<[^>]+>/g, '')),
-    mechanics: report.mechanics.slice(0, 12).map((m) => ({ name: m.name, score: m.score, opportunity: m.opportunity, feasibility: m.feasibility, inCharts: m.inCharts, top100Change: m.top100Delta, climbers: m.climbers, newGames60d: m.newGames, hotNewGames: m.hotNewGames, cloneStudios: m.cloneDevs, china: m.china, activeAds: m.activeAds, bigPublishers: m.bigPubs, examples: m.examples.map((e) => e.text) })),
-  };
-  const prompt = `Bạn là chuyên gia phân tích thị trường game mobile. Dữ liệu JSON dưới đây là tín hiệu hôm nay từ bảng xếp hạng Google Play/App Store (5 nước), game mới phát hành, quảng cáo, Trung Quốc và Steam, đã gom theo cơ chế core gameplay.
-Người đọc: ${profileText()}
-Viết bằng tiếng Việt, ngắn gọn, dạng markdown với 3 phần:
-## Nhận định hôm nay
-3–5 gạch đầu dòng về xu hướng đáng chú ý, dẫn số liệu cụ thể từ dữ liệu.
-## 3 concept nên prototype
-Với mỗi concept: **tên**, core loop (1 câu), meta loop (1 câu), vì sao lúc này (dẫn số liệu), rủi ro, phạm vi prototype 2 tuần (3–4 gạch). Ưu tiên kết hợp cơ chế đang lên với điều khiển đơn giản, màn hình dọc.
-## Theo dõi tiếp
-2–3 điều nên xem lại ở các ngày tới.
-Chỉ dùng số liệu có trong dữ liệu, không bịa số. Nếu dữ liệu lịch sử còn ít (vài ngày), nói rõ mức độ tin cậy.
-DỮ LIỆU:
-${JSON.stringify(compact)}`;
-  try {
-    const r = await askAI(prompt, { maxTokens: 3000 });
-    return r ? { provider: r.provider, model: r.model, text: r.text } : null;
-  } catch (e) {
-    return { provider: aiName(), error: aiError(e) };
-  }
-}
 
 export async function buildReport(date) {
   const apps = await readJSON('apps.json', {});
@@ -154,10 +128,11 @@ export async function buildReport(date) {
     r.opportunity = Math.max(0, Math.min(100, Math.round(raw * 105 - 15 * nSat[i])));
     r.score = Math.round(0.65 * r.opportunity + 0.35 * r.feasibility);
   });
+  for (const x of rows) x.lane = laneOf(x).lane;
   rows.sort((a, b) => b.score - a.score);
 
-  // đề xuất: top 5 có đủ bằng chứng
-  const proposals = rows.filter((r) => !r.noPropose && (r.inCharts >= 2 || r.newGames >= 3)).slice(0, 5).map((r) => {
+  // cơ chế đáng xem: top 5 có đủ bằng chứng, không gồm cơ chế đã xếp "nên tránh" (tránh báo cáo tự mâu thuẫn)
+  const proposals = rows.filter((r) => !r.noPropose && r.lane !== 'red' && (r.inCharts >= 2 || r.newGames >= 3)).slice(0, 5).map((r) => {
     const why = [];
     if (r.climbers) why.push(`${r.climbers} lượt tăng hạng ≥10 bậc so với hôm trước`);
     if (r.top100Delta) why.push(`${r.top100Delta > 0 ? '+' : ''}${r.top100Delta} game trong top 100 so với 7 ngày trước`);
@@ -173,11 +148,6 @@ export async function buildReport(date) {
     if (!r.climbers && !r.top100Delta) risks.push('Chưa thấy đà tăng rõ trên chart, chủ yếu dựa vào game mới/TQ');
     return {
       key: r.key, name: r.name, score: r.score, opportunity: r.opportunity, feasibility: r.feasibility, hook: r.hook, twists: r.twists, monet: r.monet, why, risks, examples: r.examples,
-      prototype: [
-        `Tuần 1: core loop "${r.name}" với 15–20 màn, điều khiển 1 ngón trên màn hình dọc`,
-        `Tuần 2: thêm 1 twist (${r.twists[0]}) + meta tối giản (tiền tệ → mở khoá/trang trí), đo thời gian chơi mỗi phiên và số màn/phiên`,
-        `Song song: làm 2–3 video creative 15 giây từ bản prototype để test CPI/CTR trước khi mở rộng`,
-      ],
     };
   });
 
@@ -218,10 +188,16 @@ export async function buildReport(date) {
   await writeJSON('tags.json', { defs: gm.defs, steam: gm.steamG, items: Object.fromEntries(Object.entries(gm.tags).map(([k, t]) => [k, t.s.length ? t : { g: t.g, m: t.m, f: t.f }])) });
   Object.assign(report, { genres: gm.genres, matrix: gm.matrix, crossovers: gm.crossovers });
   const profile = getProfile();
+  const reviews = await readJSON('reviews.json', {});
   try {
-    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews: await readJSON('reviews.json', {}), tags: gm.tags, info, crossovers: gm.crossovers });
+    report.brief = await buildBrief({ date, apps, ng, ads, rows, historyDays: report.historyDays, pins: profile.pins || [], mechOf: mech, reviews, tags: gm.tags, info, crossovers: gm.crossovers });
   } catch (e) { log('  ✗ Bản tin hành động:', e.message); }
-  report.ai = await aiNarrative(report);
+  // mỗi phần lỗi riêng thì bỏ riêng phần đó, báo cáo vẫn được lưu
+  const part = async (name, fn) => { try { report[name] = await fn(); } catch (e) { log(`  ✗ ${name}:`, e.message); } };
+  await part('changes', () => dailyChanges({ date, apps, ng, cn, pubs, rows, info, fitMap }));
+  await part('focus', () => weeklyFocus({ date, rows, ng, apps, info, fitMap, rvGames: reviews.games || {} }));
+  await part('scorecard', () => scorecard({ date, apps, fitMap }));
+  if (report.brief) { try { await specificQuestions(report.brief.daily, reviews.games || {}); } catch (e) { log('  ✗ Câu hỏi chơi thử:', e.message); } }
   const mh = await readJSON('reports/mechanics-history.json', { dates: [], series: {} });
   if (!mh.dates.includes(date)) mh.dates.push(date);
   mh.dates.sort();
@@ -241,9 +217,9 @@ export async function buildReport(date) {
   const strip = (t) => String(t || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const L = [];
   L.push(`# Báo cáo thị trường game mobile – ${date}`, '', `Người đọc: ${profileText()}`, '', `Dữ liệu: bảng xếp hạng Google Play/App Store 5 nước (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh), game mới 60 ngày, quảng cáo (Apple/Google/Meta), Trung Quốc, Steam. Lịch sử: ${report.historyDays + 1} ngày.`, '');
-  if (report.brief) L.push(briefMarkdown(report.brief));
+  L.push(reportMarkdown(report));
   L.push('## Điểm nổi bật', ...report.highlights.map((h) => `- ${strip(h.text)}`), '');
-  L.push('## Top 5 core gameplay đề xuất (điểm = 65% cơ hội thị trường + 35% khả thi khi làm một mình)');
+  L.push('## Cơ chế đáng xem (điểm = 65% cơ hội thị trường + 35% khả thi khi làm một mình)');
   report.proposals.forEach((p, i) => {
     L.push('', `### ${i + 1}. ${p.name} – ${p.score} điểm (cơ hội ${p.opportunity}, khả thi ${p.feasibility}, kiếm tiền: ${p.monet})`, p.hook);
     L.push(...p.why.map((w) => `- Vì sao: ${w}`), ...p.examples.map((e) => `- Ví dụ: ${e.text}`), ...p.risks.map((w) => `- Rủi ro: ${w}`), `- Hướng biến tấu: ${p.twists.join('; ')}`);
@@ -252,7 +228,6 @@ export async function buildReport(date) {
   for (const m of rows) L.push(`| ${m.name} | ${m.score} | ${m.opportunity} | ${m.feasibility} | ${m.inCharts} | ${m.top100Delta ?? '–'} | ${m.climbers} | ${m.newGames} (${m.hotNewGames}) | ${m.cloneDevs} | ${m.china} | ${m.activeAds} |`);
   L.push('', '## Game tiêu biểu theo cơ chế (top 5 mỗi cơ chế)');
   for (const m of rows.slice(0, 12)) L.push(`- **${m.name}**: ${m.topGames.slice(0, 5).map((g) => `${g.title} #${g.rank} (${g.chart}, ${g.cc})`).join('; ') || 'không có'}`);
-  if (report.ai?.text) L.push('', '## Nhận định AI (tự động)', report.ai.text);
   L.push('', '---', 'Dữ liệu chi tiết dạng JSON: reports/latest.json, newgames.json, ads.json, china.json, steam.json, news.json, reviews.json (cùng thư mục data/).');
   const fsMod = await import('node:fs/promises');
   const pathMod = await import('node:path');
@@ -262,5 +237,5 @@ export async function buildReport(date) {
   const idx = await readJSON('reports/index.json', { dates: [] });
   idx.dates = [...new Set([date, ...idx.dates])].sort().reverse().slice(0, 120);
   await writeJSON('reports/index.json', idx);
-  log(`  ✓ Báo cáo ${date}: ${proposals.length} đề xuất, ${highlights.length} điểm nổi bật${report.ai ? `, AI: ${report.ai.error ? 'lỗi' : report.ai.provider}` : ''}`);
+  log(`  ✓ Báo cáo ${date}: ${report.changes?.length ?? 0} thay đổi, ${report.focus?.directions?.length ?? 0} hướng tuần, ${report.scorecard?.items?.length ?? 0} gợi ý cũ được chấm`);
 }

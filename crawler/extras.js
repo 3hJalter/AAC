@@ -5,15 +5,27 @@ import { fetchText, fetchJSON, readJSON, writeJSON, log, daysBetween, normTitle 
 import { askJSON, aiEnabled, aiError } from './ai.js';
 
 /* ---------------- Tin ngành ---------------- */
-const NEWS_TAGS = [
-  ['Puzzle/Casual', /puzzle|casual|match-?3|merge|hyper-?casual|hybrid-?casual|sort/i],
-  ['UA / Quảng cáo', /\bUA\b|user acquisition|advertis|ad network|applovin|unity ads|ironsource|\bads?\b|creative/i],
-  ['Số liệu', /revenue|earnings|grossing|downloads|sensor tower|appmagic|data\.ai|quarter|Q[1-4]/i],
-  ['M&A / Đầu tư', /acqui|merger|funding|raises|investment|invests|buys|series [a-d]/i],
-  ['Sa thải', /layoff|lay off|cuts|redundanc|closes|shut/i],
-  ['Ra mắt', /launch|soft-?launch|release|global|beta/i],
-  ['AI', /\bAI\b|generative|LLM|machine learning/i],
+// Chỉ giữ tin giúp quyết định làm game gì và bán thế nào. Điểm < 3 thì bỏ.
+export const NEWS_TOPICS = [
+  ['Thể loại', 3, /puzzle|match-?3|\bmerge[- ](games?|mansion|2)\b|\b(color|block|bus|toon) (blast|jam|block)|\bsort(ing)? (game|puzzle|genre|perfect)|block blast|\bidle\b|incremental game|clicker|tycoon|simulat(or|ion)|\bcosy\b|\bcozy\b|casual|solitaire|mahjong|word game/i],
+  ['Số liệu thị trường', 2, /revenue|grossing|downloads?\b|downloaded|sensor tower|appmagic|appfigures|market (growth|size|share)|consumer spending|earned \$|market.{0,20}\$|\$[\d.]+ ?(m|bn).{0,12}market|top.{0,20}games of|game stats/i],
+  ['Quảng cáo & UA', 2, /\bUA\b|user acquisition|ad network|applovin|unity ads|ironsource|playable|ad creative|\bCPI\b|\bROAS\b|advertis/i],
+  ['Kiếm tiền', 2, /moneti[sz]|in-app purchase|\bIAPs?\b|rewarded|subscription|web ?shop|retention|\bLTV\b|live ?ops/i],
+  ['Chính sách store', 2, /app store|google play|play store|steam (tighten|rule|polic|chang|next fest)|platform fee|sideload/i],
+  ['Thiết kế & indie', 2, /soft.?launch(es)? games?|prototype|game design|core loop|solo dev|indie|postmortem/i],
 ];
+const NEWS_MOBILE = /mobile|app store|google play|android|\bios\b|casual/i;
+const NEWS_MOBILE_SRC = new Set(['PocketGamer.biz', 'MobileGamer.biz', 'Deconstructor of Fun']);
+const NEWS_NOISE = /esports?|movie|film|trailer|netflix|podcast|\bcodes?\b|gacha|\bPGC\b|summit|to speak|speaker|seminar|webinar|company spotlight|awards?\b|happy holidays|xbox|playstation|nintendo|\bconsole\b|\bPC\b|roblox|lawsuit|\bsues?\b|tariff|layoffs?|laid off|appoints?|leaves board|joins as|\bjobs?\b/i;
+export function newsScore({ title, desc, source, games = [] }) {
+  const text = `${title} ${desc || ''}`;
+  const hits = NEWS_TOPICS.filter(([, , re]) => re.test(text));
+  // chủ đề xuất hiện ngay ở tiêu đề đáng tin hơn chỉ nhắc trong mô tả
+  let s = hits.reduce((a, [, w, re]) => a + (re.test(title) ? w : w / 2), 0) + (games.length ? 2 : 0);
+  s += NEWS_MOBILE_SRC.has(source) ? 1 : NEWS_MOBILE.test(text) ? 0 : -2;
+  if (NEWS_NOISE.test(title) && !/grossing|sensor tower|appmagic|most downloaded/i.test(title)) s -= 3;
+  return { score: s, tags: hits.map(([n]) => n) };
+}
 
 function textOf(v) {
   if (v == null) return '';
@@ -25,7 +37,8 @@ function textOf(v) {
 export async function crawlNews(date, apps, chart) {
   const parser = new XMLParser({ ignoreAttributes: false });
   const old = await readJSON('news.json', { items: [] });
-  const items = new Map(old.items.map((i) => [i.link, i]));
+  const feeds = new Set(NEWS_FEEDS.map((f) => f.name));
+  const items = new Map((old.all || old.items).filter((i) => feeds.has(i.source)).map((i) => [i.link, i]));
   const status = {};
   for (const f of NEWS_FEEDS) {
     try {
@@ -39,8 +52,7 @@ export async function crawlNews(date, apps, chart) {
         if (!link || !title) continue;
         const desc = textOf(e.description || e.summary || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 280);
         const pub = new Date(textOf(e.pubDate || e.published || e.updated || e['dc:date']) || date);
-        const tags = NEWS_TAGS.filter(([, re]) => re.test(title + ' ' + desc)).map(([n]) => n);
-        if (!items.has(link)) items.set(link, { title, link, source: f.name, date: isNaN(pub) ? date : pub.toISOString().slice(0, 10), desc, tags });
+        if (!items.has(link)) items.set(link, { title, link, source: f.name, date: isNaN(pub) ? date : pub.toISOString().slice(0, 10), desc });
       }
       log(`  ✓ tin: ${f.name}`);
       status[f.name] = 'ok';
@@ -49,31 +61,34 @@ export async function crawlNews(date, apps, chart) {
       status[f.name] = e.message.slice(0, 160);
     }
   }
-  const list = [...items.values()].filter((i) => daysBetween(i.date, date) <= 60)
+  const all = [...items.values()].filter((i) => daysBetween(i.date, date) <= 60)
     .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 400);
   // bài nhắc tới game đang trong bảng xếp hạng (khớp nguyên cụm tên, bỏ tên quá chung chung)
   const GENERIC = new Set(['solitaire', 'sudoku', 'mahjong', 'chess', 'roblox', 'minecraft', 'puzzle', 'match', 'block', 'word', 'tiles', 'merge', 'bingo', 'poker', 'slots', 'pool', 'golf', 'snake']);
   const names = [];
+  const fitMap = await readJSON('fit.json', null); // chỉ tính game đúng hồ sơ, không tính game lớn như MOBA
   for (const e of Object.values(chart?.byKey || {})) {
-    const t = apps[e.key]?.t; if (!t) continue;
+    const t = apps[e.key]?.t; if (!t || (fitMap && !fitMap[e.key])) continue;
     const core = normTitle(t.split(/\s[-–—|:]\s|[:：|]/)[0]);
     if (core.length < 6 || GENERIC.has(core) || !/\s/.test(core) && core.length < 8) continue;
     names.push({ core, key: e.key, rank: e.rank, delta: e.delta });
   }
-  for (const it of list) {
+  for (const it of all) {
     const hay = ' ' + normTitle(it.title + ' ' + it.desc) + ' ';
     const hits = new Map();
     for (const n of names) if (hay.includes(' ' + n.core + ' ') && (!hits.has(n.core) || hits.get(n.core).rank > n.rank)) hits.set(n.core, n);
     it.games = [...hits.values()].slice(0, 4).map((n) => ({ key: n.key, title: apps[n.key].t, rank: n.rank, delta: n.delta }));
-    it.isData = it.tags.includes('Số liệu');
+    Object.assign(it, newsScore(it));
+    delete it.isData;
   }
-  // AI chọn và tóm tắt 5 tin đáng đọc nhất trong 2 ngày
+  const list = all.filter((x) => x.score >= 3);
+  // AI chọn và tóm tắt tối đa 5 tin trong 3 ngày; ít tin đáng đọc thì trả ít, không độn cho đủ
   let aiDigest = null;
   if (aiEnabled()) {
-    const recent = list.filter((x) => daysBetween(x.date, date) <= 2).slice(0, 60);
+    const recent = list.filter((x) => daysBetween(x.date, date) <= 3).slice(0, 40);
     if (recent.length) {
       try {
-        const r = await askJSON(`Bạn là biên tập viên tin ngành game mobile. Từ danh sách tin dưới đây, chọn 5 tin hữu ích nhất cho một nhà phát triển game indie làm game mobile casual/puzzle, rồi tóm tắt mỗi tin 1–2 câu tiếng Việt và nói vì sao đáng đọc.
+        const r = await askJSON(`Bạn là biên tập viên tin ngành game mobile. Từ danh sách tin dưới đây, chọn TỐI ĐA 5 tin giúp một nhà phát triển indie làm game mobile puzzle, idle, mô phỏng quyết định làm game gì, quảng cáo hoặc kiếm tiền thế nào. Bỏ tin về game lớn, sự kiện, nhân sự, phim ảnh. Không có tin nào đáng đọc thì trả mảng rỗng. Tóm tắt mỗi tin 1–2 câu tiếng Việt; "why" nói rõ họ dùng thông tin này vào việc gì, không viết chung chung.
 Trả về JSON: [{"i": số thứ tự tin, "summary": "...", "why": "..."}]
 TIN:
 ${recent.map((x, i) => `${i}. [${x.source}] ${x.title} — ${x.desc.slice(0, 200)}`).join('\n')}`, { maxTokens: 1500 });
@@ -82,7 +97,7 @@ ${recent.map((x, i) => `${i}. [${x.source}] ${x.title} — ${x.desc.slice(0, 200
       } catch (e) { aiDigest = { error: aiError(e) }; }
     }
   }
-  await writeJSON('news.json', { updated: date, items: list, matched: list.filter((x) => x.games.length).length, status, aiDigest });
+  await writeJSON('news.json', { updated: date, items: list, all: all.map(({ score, tags, games, ...x }) => x), read: all.length, status, aiDigest });
   return list.length;
 }
 

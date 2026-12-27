@@ -38,7 +38,7 @@ async function loadWatch() { try { return JSON.parse(await fs.readFile('config/w
 async function loadPins() { try { return JSON.parse(await fs.readFile('config/profile.json', 'utf8')).pins || []; } catch { return []; } }
 const MN = Object.fromEntries(MECHANICS.map((m) => [m.key, m.name]));
 
-async function fetchReviews(key) {
+export async function fetchReviews(key) {
   const [store, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (store === 'gplay') {
     const r = await gplay.reviews({ appId: id, sort: gplay.sort.NEWEST, num: 150, country: 'us', lang: 'en' });
@@ -52,6 +52,17 @@ async function fetchReviews(key) {
     if (e.length < 40) break;
   }
   return out;
+}
+
+const usable = (rv) => rv.filter((x) => x.t.length > 8);
+// thống kê sao, chủ đề khen/chê và vài review mẫu của một game
+export function reviewStats(all) {
+  const rv = usable(all);
+  if (!rv.length) return { count: 0 };
+  const pick = (arr) => [...arr].sort((a, b) => b.t.length - a.t.length).slice(0, 3).map((x) => ({ s: x.s, t: x.t.slice(0, 260), d: x.d }));
+  const lowRv = rv.filter((x) => x.s <= 2), highRv = rv.filter((x) => x.s >= 4);
+  return { count: rv.length, dist: [1, 2, 3, 4, 5].map((s) => rv.filter((x) => x.s === s).length), avg: Math.round((rv.reduce((a, x) => a + x.s, 0) / rv.length) * 100) / 100,
+    nLow: lowRv.length, nHigh: highRv.length, topics: topicShare(lowRv, TOPICS).slice(0, 5), likes: topicShare(highRv, LIKE).slice(0, 3), low: pick(lowRv), high: pick(highRv) };
 }
 
 // AI đôi khi trả chuỗi thay vì mảng, hoặc tách thành doDifferently, doDifferently2, doDifferently3
@@ -94,15 +105,9 @@ export async function crawlReviews(date, apps, chart) {
   let n = 0;
   for (const c of todo) {
     try {
-      const rv = (await fetchReviews(c.key)).filter((x) => x.t.length > 8);
+      const rv = usable(await fetchReviews(c.key));
       if (!rv.length) continue;
-      const dist = [1, 2, 3, 4, 5].map((s) => rv.filter((x) => x.s === s).length);
-      const avg = Math.round((rv.reduce((a, x) => a + x.s, 0) / rv.length) * 100) / 100;
-      const pick = (arr) => arr.sort((a, b) => b.t.length - a.t.length).slice(0, 3).map((x) => ({ s: x.s, t: x.t.slice(0, 260), d: x.d }));
-      const lowRv = rv.filter((x) => x.s <= 2), highRv = rv.filter((x) => x.s >= 4);
-      const g = { key: c.key, title: c.title, why: c.why, fit: c.fit, mechs: c.mechs, updated: date, count: rv.length, dist, avg,
-        nLow: lowRv.length, nHigh: highRv.length, topics: topicShare(lowRv, TOPICS).slice(0, 5), likes: topicShare(highRv, LIKE).slice(0, 3),
-        low: pick(lowRv), high: pick(highRv) };
+      const g = { key: c.key, title: c.title, why: c.why, fit: c.fit, mechs: c.mechs, updated: date, ...reviewStats(rv) };
       if (aiEnabled()) {
         try {
           const sample = rv.slice(0, 120).map((x) => `[${x.s}★] ${x.t.slice(0, 300)}`).join('\n');

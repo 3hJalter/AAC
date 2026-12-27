@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import { COUNTRIES } from './config.js';
 import { readJSON, log, fetchText } from './lib.js';
-import { briefTelegram } from './brief.js';
+import { reportTelegram } from './brief.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const strip = (s) => String(s ?? '').replace(/<[^>]+>/g, '');
@@ -54,13 +54,13 @@ export async function sendNotifications(date) {
   const title = `Chart Tracker – ${date.split('-').reverse().join('/')}`;
   let text;
   if (report?.brief) {
-    text = briefTelegram(report.brief, site);
-    if (extraHtml) text = text.replace(/\n<i>⚠️/, `${extraHtml}\n\n<i>⚠️`);
+    text = reportTelegram(report, site);
+    if (extraHtml) text += `\n${extraHtml}`;
   } else {
     // dự phòng khi chưa có bản tin hành động
     const sections = [];
     if (report) sections.push(['📊 Nổi bật', report.highlights.slice(0, 4).map((h) => strip(h.text))]);
-    text = [`<b>${esc(title)}</b>`, ...sections.map(([h, lines]) => `\n<b>${esc(h)}</b>\n${lines.map((l) => `• ${esc(l)}`).join('\n')}`), extraHtml, site ? `\n<a href="${site}#/report">Mở báo cáo đầy đủ</a>` : ''].join('\n');
+    text = [`<b>${esc(title)}</b>`, ...sections.map(([h, lines]) => `\n<b>${esc(h)}</b>\n${lines.map((l) => `• ${esc(l)}`).join('\n')}`), extraHtml, site ? `\n<a href="${site}#/home">Mở báo cáo đầy đủ</a>` : ''].join('\n');
   }
   if (tg) {
     try {
