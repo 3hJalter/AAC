@@ -66,7 +66,7 @@
   }
 
   /* ---------- bong bóng: x = độ đông (log), y = % game mới tăng mạnh, cỡ = số game trong top 100 ---------- */
-  const LANE = { green: ['var(--up)', 'Còn cửa'], yellow: ['var(--warn)', 'Nóng nhưng đông'], red: ['var(--down)', 'Nên tránh'], none: ['var(--muted)', 'Chưa xếp loại'] };
+  const LANE = { green: ['var(--s3)', 'Còn cửa'], yellow: ['var(--s4)', 'Nóng nhưng đông'], red: ['var(--s2)', 'Nên tránh'], none: ['var(--muted)', 'Chưa xếp loại'] };
   function bubble(points, { h = 420, xName = 'Số studio ra game trong 60 ngày', yName = 'Game mới tăng mạnh', lanes = true } = {}) {
     const p = points.filter((q) => q.x > 0 && q.y != null);
     if (p.length < 2) return '<div class="gd">Chưa đủ dữ liệu để vẽ.</div>';
