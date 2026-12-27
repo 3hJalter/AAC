@@ -114,7 +114,7 @@ export function pickDirections(rows, past, date, overused = new Set()) {
   const recent = new Set([...overused, ...past.filter((w) => w.week < weekStart(date) && daysBetween(w.week, weekStart(date)) <= 28).flatMap((w) => w.directions.map((d) => d.mech))]);
   const score = (r) => 40 * Math.min(1, r.hotNewGames / Math.max(5, r.newGames) / 0.5) + 0.25 * r.parts.growth + 0.1 * r.parts.china + 20 * (1 - r.parts.saturation / 100)
     + (P.pins.includes(r.key) ? 25 : 0) + (P.likes.includes(r.key) ? 15 : 0);
-  const usable = rows.filter((r) => !r.noPropose && r.lane !== 'red' && !P.hides.includes(r.key) && r.build <= P.maxBuild && r.newGames >= 5 && r.hotNewGames >= 2);
+  const usable = rows.filter((r) => !r.noPropose && r.lane !== 'red' && !P.hides.includes(r.key) && r.build <= P.maxBuild && r.newGames >= 10 && r.hotNewGames >= 3); // ít hơn 10 game mới thì tỉ lệ tăng mạnh chưa nói lên điều gì
   const out = [];
   for (const [group, mechs] of Object.entries(FOCUS_GROUPS)) {
     const c = usable.filter((r) => mechs.includes(r.key));
@@ -126,7 +126,8 @@ export function pickDirections(rows, past, date, overused = new Set()) {
 }
 
 async function buildDirection({ row, group }, { ng, apps, info, fitMap, rvGames }) {
-  const hot = ng.items.filter((x) => fitMap[x.key]?.includes(row.key) && x.momentum >= 75).sort((a, b) => b.momentum - a.momentum || recentSpeed(b) - recentSpeed(a));
+  const hot = ng.items.filter((x) => fitMap[x.key]?.includes(row.key) && x.momentum >= 75).sort((a, b) => ((b.ratings || 0) >= 30) - ((a.ratings || 0) >= 30) || b.momentum - a.momentum || recentSpeed(b) - recentSpeed(a));
+  // ưu tiên game đã có từ 30 đánh giá: ít hơn thì AI không có lời người chơi để đọc
   const refs = [], devs = new Set();
   const add = (k, title, dev, icon, url, note) => { const dk = (dev || '').toLowerCase(); if (refs.length < 3 && !devs.has(dk)) { devs.add(dk); refs.push({ key: k, title, dev, icon, url, note }); } };
   for (const x of hot) if (refs.length < 2) add(x.key, x.title, x.dev, x.li ? `data/${x.li}` : x.icon, x.url, `ra mắt ${x.age} ngày, ${speedText(x) || 'chưa đo được tốc độ'}`);
@@ -145,14 +146,14 @@ async function buildDirection({ row, group }, { ng, apps, info, fitMap, rvGames 
   const images = await shotImages(ds);
   const prompt = `Bạn là game designer mobile, đang mổ xẻ các game tham chiếu để giúp người đọc quyết định có nên thử hướng "${row.name}" hay không.
 Người đọc: ${profileText()}
-Bằng chứng gồm: mô tả store, ${images.length ? 'ảnh chụp màn hình (kèm theo), ' : ''}và review thật. CHỈ kết luận từ bằng chứng này. Điều gì không thấy thì ghi "chưa rõ", không đoán.
+Bằng chứng gồm: mô tả store, ${images.length ? 'ảnh chụp màn hình (kèm theo), ' : ''}và review thật. CHỈ kết luận từ bằng chứng này. Điều gì không thấy thì ghi "chưa rõ", không đoán. Lời chê lấy từ game có dưới 10 review thì không dùng làm khoảng trống thị trường.
 Tín hiệu thị trường: ${dir.facts.join('; ')}.
 Viết tiếng Việt, cụ thể tới mức người chưa chơi hình dung được thao tác. Cấm câu chung chung như "gameplay gây nghiện", "tạo điểm khác biệt", "tối ưu trải nghiệm".
 Trả về JSON:
 {"games":[{"key":"chép y nguyên","core":"người chơi làm gì trong 10 giây, thắng/thua thế nào","meta":"tiền/tiến trình dùng vào đâu","money":"kiếm tiền ở điểm nào","different":"điểm game này làm khác hai game kia","complaint":"người chơi chê gì","quote":"trích NGUYÊN VĂN một câu ngắn trong review làm bằng chứng, hoặc rỗng"}],
 "common":"cả nhóm đang giống nhau ở điểm nào","gap":"chỗ trống cụ thể, suy ra từ lời chê hoặc điều cả nhóm chưa làm",
 "concept":{"name":"","core":"","meta":"","different":"khác game tham chiếu nào, ở điểm nào"},
-"experiment":{"build":"bản thử nhỏ nhất làm trong tối đa 5 ngày","measure":"đo gì, với bao nhiêu người","stop":"kết quả nào thì bỏ hướng này"},
+"experiment":{"build":"bản thử nhỏ nhất làm trong tối đa 5 ngày","measure":"đo gì ngay trong buổi chơi thử với 5 đến 20 người; KHÔNG dùng tỉ lệ quay lại ngày sau vì bản thử quá nhỏ","stop":"kết quả nào thì bỏ hướng này"},
 "against":"lý do mạnh nhất để KHÔNG làm hướng này"}
 GAME THAM CHIẾU:
 ${JSON.stringify(ds.map((d) => forAI(d, 1800)))}`;
