@@ -33,7 +33,7 @@ function hide(msg) {
 }
 
 // Trả { text, provider, model } hoặc ném lỗi
-export async function askAI(prompt, { json = false, maxTokens = 3000 } = {}) {
+export async function askAI(prompt, { json = false, maxTokens = 3000, images = [] } = {}) {
   if (!aiEnabled()) return null;
   if (calls >= MAX_CALLS) throw new Error('đã hết lượt gọi AI cho lần chạy này');
   calls++;
@@ -43,13 +43,13 @@ export async function askAI(prompt, { json = false, maxTokens = 3000 } = {}) {
       const model = process.env.AI_MODEL || 'claude-sonnet-5-5';
       const j = JSON.parse(await fetchText('https://api.anthropic.com/v1/messages', {
         method: 'POST', timeout: 180000, headers: { 'x-api-key': anth, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: 'user', content: json ? `${prompt}\n\nChỉ trả về JSON hợp lệ, không giải thích thêm.` : prompt }] }),
+        body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: 'user', content: [...images.flatMap((x) => [{ type: 'text', text: x.label || 'Ảnh' }, { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } }]), { type: 'text', text: json ? `${prompt}\n\nChỉ trả về JSON hợp lệ, không giải thích thêm.` : prompt }] }] }),
       }, 2));
       return { provider: 'Anthropic', model, text: (j.content || []).map((c) => c.text || '').join('') };
     }
     // Model Gemini thay đổi liên tục (2.5 Flash đã khoá với tài khoản mới) → hỏi API danh sách model đang có rồi chọn bản Flash mới nhất.
     const models = await geminiModels(gem);
-    const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Math.max(maxTokens, 8192), ...(json ? { responseMimeType: 'application/json' } : {}) } };
+    const body = { contents: [{ parts: [...images.flatMap((x) => [{ text: x.label || 'Ảnh' }, { inlineData: { mimeType: x.mime, data: x.data } }]), { text: prompt }] }], generationConfig: { maxOutputTokens: Math.max(maxTokens, 8192), ...(json ? { responseMimeType: 'application/json' } : {}) } };
     const errs = [];
     for (const model of models) {
       if (DEAD.has(model)) continue;

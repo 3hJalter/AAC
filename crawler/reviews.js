@@ -38,7 +38,7 @@ async function loadWatch() { try { return JSON.parse(await fs.readFile('config/w
 async function loadPins() { try { return JSON.parse(await fs.readFile('config/profile.json', 'utf8')).pins || []; } catch { return []; } }
 const MN = Object.fromEntries(MECHANICS.map((m) => [m.key, m.name]));
 
-async function fetchReviews(key) {
+export async function fetchReviews(key) {
   const [store, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (store === 'gplay') {
     const r = await gplay.reviews({ appId: id, sort: gplay.sort.NEWEST, num: 150, country: 'us', lang: 'en' });
@@ -52,6 +52,25 @@ async function fetchReviews(key) {
     if (e.length < 40) break;
   }
   return out;
+}
+
+const usable = (rv) => rv.filter((x) => x.t.length > 8);
+// thống kê sao, chủ đề khen/chê và vài review mẫu của một game
+export function reviewStats(all) {
+  const rv = usable(all);
+  if (!rv.length) return { count: 0 };
+  const pick = (arr) => [...arr].sort((a, b) => b.t.length - a.t.length).slice(0, 3).map((x) => ({ s: x.s, t: x.t.slice(0, 260), d: x.d }));
+  const lowRv = rv.filter((x) => x.s <= 2), highRv = rv.filter((x) => x.s >= 4);
+  return { count: rv.length, dist: [1, 2, 3, 4, 5].map((s) => rv.filter((x) => x.s === s).length), avg: Math.round((rv.reduce((a, x) => a + x.s, 0) / rv.length) * 100) / 100,
+    nLow: lowRv.length, nHigh: highRv.length, topics: topicShare(lowRv, TOPICS).slice(0, 5), likes: topicShare(highRv, LIKE).slice(0, 3), low: pick(lowRv), high: pick(highRv) };
+}
+
+// AI đôi khi trả chuỗi thay vì mảng, hoặc tách thành doDifferently, doDifferently2, doDifferently3
+const toList = (v) => [].concat(v ?? []).filter((x) => typeof x === 'string' && x.trim());
+export function cleanAi(d, provider) {
+  const all = (name) => Object.keys(d).filter((k) => new RegExp(`^${name}\\d*$`).test(k)).sort().flatMap((k) => toList(d[k])).slice(0, 3);
+  const diff = all('doDifferently');
+  return { summary: String(d.summary || ''), likes: all('likes'), dislikes: all('dislikes'), requests: all('requests'), opportunities: diff.length ? diff : all('opportunities'), provider };
 }
 
 export async function crawlReviews(date, apps, chart) {
@@ -86,15 +105,9 @@ export async function crawlReviews(date, apps, chart) {
   let n = 0;
   for (const c of todo) {
     try {
-      const rv = (await fetchReviews(c.key)).filter((x) => x.t.length > 8);
+      const rv = usable(await fetchReviews(c.key));
       if (!rv.length) continue;
-      const dist = [1, 2, 3, 4, 5].map((s) => rv.filter((x) => x.s === s).length);
-      const avg = Math.round((rv.reduce((a, x) => a + x.s, 0) / rv.length) * 100) / 100;
-      const pick = (arr) => arr.sort((a, b) => b.t.length - a.t.length).slice(0, 3).map((x) => ({ s: x.s, t: x.t.slice(0, 260), d: x.d }));
-      const lowRv = rv.filter((x) => x.s <= 2), highRv = rv.filter((x) => x.s >= 4);
-      const g = { key: c.key, title: c.title, why: c.why, fit: c.fit, mechs: c.mechs, updated: date, count: rv.length, dist, avg,
-        nLow: lowRv.length, nHigh: highRv.length, topics: topicShare(lowRv, TOPICS).slice(0, 5), likes: topicShare(highRv, LIKE).slice(0, 3),
-        low: pick(lowRv), high: pick(highRv) };
+      const g = { key: c.key, title: c.title, why: c.why, fit: c.fit, mechs: c.mechs, updated: date, ...reviewStats(rv) };
       if (aiEnabled()) {
         try {
           const sample = rv.slice(0, 120).map((x) => `[${x.s}★] ${x.t.slice(0, 300)}`).join('\n');
@@ -105,7 +118,7 @@ Phân tích bằng tiếng Việt, trả về JSON đúng dạng:
 Mỗi ý dưới 20 từ, cụ thể, chỉ dựa trên nội dung review, không chung chung.
 REVIEW:
 ${sample}`, { maxTokens: 1500 });
-          if (r?.data) g.ai = { ...r.data, opportunities: r.data.doDifferently || r.data.opportunities || [], provider: r.provider };
+          if (r?.data) g.ai = cleanAi(r.data, r.provider);
         } catch (e) { g.aiError = aiError(e); }
       }
       games[c.key] = g; n++;
@@ -121,7 +134,7 @@ ${sample}`, { maxTokens: 1500 });
       const b = (byMech[m] ||= { key: m, name: MN[m], games: [], nLow: 0, topics: {}, ideas: [] });
       b.games.push(g.title); b.nLow += g.nLow;
       for (const t of g.topics) (b.topics[t.k] ||= { k: t.k, name: t.name, n: 0 }).n += t.n;
-      for (const o of g.ai?.opportunities || []) b.ideas.push(`${o} (${g.title})`);
+      for (const o of toList(g.ai?.opportunities)) b.ideas.push(`${o} (${g.title})`);
     }
   }
   const mechs = Object.values(byMech).map((b) => ({ ...b, topics: Object.values(b.topics).map((t) => ({ ...t, pct: Math.round((t.n / (b.nLow || 1)) * 100) })).sort((a, c) => c.n - a.n).slice(0, 4), ideas: b.ideas.slice(0, 4) }))

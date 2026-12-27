@@ -33,14 +33,13 @@ export const STAT_DAYS = 45;          // số ngày giữ lịch sử installs/r
 export const DETAIL_REFRESH_DAYS = 14;// làm mới thông tin app cũ sau N ngày
 export const MAX_DETAIL_FETCH = 1500; // giới hạn số lần lấy chi tiết app Google Play mỗi lần chạy
 
-// Nguồn tin ngành (RSS)
+// Nguồn tin ngành (RSS). Chỉ lấy trang viết cho người LÀM game; trang cho người chơi (code quà, sự kiện) gây nhiễu.
 export const NEWS_FEEDS = [
   { name: 'PocketGamer.biz', url: 'https://www.pocketgamer.biz/rss/' },
   { name: 'MobileGamer.biz', url: 'https://mobilegamer.biz/feed/' },
   { name: 'GamesIndustry.biz', url: 'https://www.gamesindustry.biz/feed' },
   { name: 'Game Developer', url: 'https://www.gamedeveloper.com/rss.xml' },
   { name: 'Deconstructor of Fun', url: 'https://www.deconstructoroffun.com/blog?format=rss' },
-  { name: 'Pocket Gamer', url: 'https://www.pocketgamer.com/rss/' },
 ];
 
 // Từ khoá tìm video gameplay (tab Playable) – dùng thêm tên các game puzzle đang lên
@@ -87,6 +86,11 @@ export const AD_STOPPED_FACTOR = 0.7;
 export const EU_COUNTRIES = ['DE', 'FR', 'IT', 'ES', 'NL', 'PL', 'SE', 'BE', 'AT', 'PT', 'DK', 'FI', 'IE', 'CZ', 'RO', 'GR', 'HU', 'SK', 'BG', 'HR', 'SI', 'LV', 'EE', 'LU', 'CY'];
 
 // ---------------- Báo cáo & đề xuất ----------------
+// Hướng của tuần: mỗi nhóm chọn 1 cơ chế để mổ xẻ (khoá cơ chế xem crawler/mechanics.js)
+export const FOCUS_GROUPS = {
+  Puzzle: ['arrow', 'screw', 'yarn', 'goodsort', 'tidy', 'hole', 'jam', 'colorsort', 'tile', 'block', 'merge', 'match3', 'word', 'number', 'find', 'draw', 'pathrpg', 'coloring', 'brain', 'solitaire'],
+  'Idle / mô phỏng': ['idle', 'clicker', 'idlerpg', 'shop', 'farm'],
+};
 // Mô tả người đọc báo cáo, dùng cho phần nhận định AI (sửa theo nhu cầu của bạn)
 // Mô tả mặc định; hồ sơ thật nằm ở config/profile.json (sửa bằng nút ⚙ Hồ sơ trên web)
 export const DEV_PROFILE = 'Nhà phát triển game indie làm một mình, đang tìm core gameplay cho game mobile màn hình dọc, điều khiển dễ (1 ngón), có 2 vòng lặp (core + meta), làm prototype trước rồi mới mở rộng, hướng tới thương mại hoá.';
