@@ -14,7 +14,7 @@
     cn: { view: 'agg', kind: '', genre: '', ug: '', q: '', board: '' },
     steam: { list: 'puzzle-top', tag: '', ug: '', q: '', fresh: false },
     news: { tag: '', src: '', q: '', days: 30 },
-    fopen: false,
+    fopen: false, full: false,
     day: '',
     rep: { date: '', sort: 'score', pins: ['pathrpg'] },
   };
@@ -128,6 +128,92 @@
   // trạng thái nguồn; dữ liệu cũ chưa có "state" thì suy ra
   const srcState = (x) => x.state || (x.ok ? 'ok' : /chưa xác minh danh tính/i.test(x.error || '') ? 'blocked' : 'error');
 
+
+  /* ================= Thẻ màu =================
+     Mỗi trang chỉ hiện ý chính trên thẻ; số liệu đầy đủ nằm trong hộp chi tiết khi bấm vào thẻ.
+     Màu thẻ lấy từ icon game (đọc điểm ảnh khi ảnh tải xong), rồi chọn tông gần nhất chưa bị thẻ cạnh dùng. */
+  const HUES = [346, 14, 32, 48, 72, 104, 150, 174, 194, 214, 262, 304];
+  const LANE_HUE = { green: 150, yellow: 48, red: 8 };
+  const hueCache = (() => { try { return JSON.parse(localStorage.getItem('ct-hue') || '{}'); } catch { return {}; } })();
+  let hueSave;
+  const hashHue = (s) => { let n = 7; for (const c of String(s)) n = (n * 31 + c.charCodeAt(0)) >>> 0; return HUES[n % HUES.length]; };
+  const hueGap = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  function hueOfImage(img) {
+    try {
+      const n = 24, c = document.createElement('canvas'); c.width = c.height = n;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, n, n);
+      const d = x.getImageData(0, 0, n, n).data, bin = new Array(36).fill(0);
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, hi = Math.max(r, g, b), lo = Math.min(r, g, b), sp = hi - lo;
+        if (d[i + 3] < 128 || sp < 0.2) continue;
+        const h = hi === r ? ((g - b) / sp + 6) % 6 : hi === g ? (b - r) / sp + 2 : (r - g) / sp + 4;
+        bin[Math.floor(h * 6) % 36] += sp * hi;
+      }
+      const best = bin.indexOf(Math.max(...bin));
+      return bin[best] > 0 ? best * 10 + 5 : null;
+    } catch { return null; } // ảnh từ máy chủ khác: trình duyệt không cho đọc điểm ảnh
+  }
+  function paint(el) {
+    const twin = el.previousElementSibling;
+    if (twin?.dataset.hue && twin.dataset.hk === el.dataset.hk) { el.dataset.hue = twin.dataset.hue; el.style.setProperty('--h', twin.dataset.hue); el.classList.toggle('cool', twin.classList.contains('cool')); return; } // cùng một game thì cùng màu
+    const want = hueCache[el.dataset.hi] ?? hashHue(el.dataset.hk);
+    const near = [];
+    let p = el; for (let i = 0; i < 4 && (p = p.previousElementSibling); i++) if (p.dataset.hue) near.push(+p.dataset.hue);
+    if (el.nextElementSibling?.dataset.hue) near.push(+el.nextElementSibling.dataset.hue);
+    const free = HUES.filter((h) => !near.includes(h));
+    const h = free.sort((a, b) => hueGap(a, want) - hueGap(b, want))[0];
+    el.dataset.hue = h; el.style.setProperty('--h', h); el.classList.toggle('cool', h >= 200 && h < 330);
+  }
+  // icon lưu sẵn chỉ rộng khoảng 100px: trên thẻ lớn, thay bằng bản nét của store khi tải được
+  const BIG = {};
+  const bigUrl = (u) => (/play-lh\.googleusercontent/.test(u) ? u.replace(/=[^/]*$/, '') + '=s360' : u.replace(/\/\d+x\d+bb\./, '/360x360bb.'));
+  document.addEventListener('load', (e) => {
+    const m = e.target; if (m.tagName !== 'IMG' || !m.matches('.art, .icon.lg') || m.dataset.b) return;
+    const src = m.getAttribute('src'); m.dataset.b = 1; if (!BIG[src]) return;
+    const n = new Image(); n.onload = () => { m.src = n.src; }; n.src = bigUrl(BIG[src]);
+  }, true);
+  const paintAll = (root) => root.querySelectorAll('[data-hk]').forEach(paint);
+  document.addEventListener('load', (e) => {
+    const box = e.target.closest?.('[data-hi]');
+    if (!box || e.target.tagName !== 'IMG' || !e.target.classList.contains('icon') || hueCache[box.dataset.hi] !== undefined) return;
+    const h = hueOfImage(e.target); if (h == null) return;
+    hueCache[box.dataset.hi] = h; paint(box);
+    clearTimeout(hueSave); hueSave = setTimeout(() => { try { localStorage.setItem('ct-hue', JSON.stringify(Object.fromEntries(Object.entries(hueCache).slice(-1500)))); } catch { /* chỉ giữ trong phiên */ } }, 800);
+  }, true);
+
+  // tên game trên thẻ: bỏ phần mô tả sau dấu hai chấm / gạch ngang nếu phần đầu đủ dài
+  const shortName = (t) => { const s = String(t || ''); const a = s.split(/\s*[:|–—]\s*|\s+-\s+/)[0]; return a.length >= 4 ? a : s; };
+  const press = (at) => (at ? `${at} role="button" tabindex="0"` : '');
+  // size: xl (6 cột × 2 hàng), tall (3 × 2), wide (6 × 1), mid (4 × 1), small (3 × 1), full (12 cột)
+  function tile({ key, img, title, label, line, big, at, size = 'mid', hue, plain, icons, body, done }) {
+    const color = plain ? '' : hue != null ? `style="--h:${hue}"${hue >= 200 && hue < 330 ? ' data-cool' : ''}` : `data-hk="${esc(key || title)}"${img ? ` data-hi="${esc(img)}"` : ''}`;
+    return `<article class="tile ${size}${plain ? ' plain' : ''}${img ? ' pic' : ''}${done ? ' done' : ''}" ${color} ${press(at)}>
+      ${label ? `<div class="lb">${esc(label)}</div>` : ''}${big != null ? `<div class="big">${esc(big)}</div>` : ''}<h3>${esc(title)}</h3>${line ? `<p>${esc(line)}</p>` : ''}${body || ''}
+      ${icons?.length ? `<div class="ics">${icons.slice(0, 5).map((i) => icon(i, 'sm')).join('')}</div>` : ''}${img ? icon(img, 'art') : ''}</article>`;
+  }
+  const tiles = (list, cls = '') => `<div class="tiles ${cls}">${list.join('')}</div>`;
+  // một dòng trong danh sách: hạng, icon, tên, một con số
+  const rowItem = ({ at, n, img, t, s, v }) => `<div class="li" ${press(at)}>${n != null ? `<b class="n">${n}</b>` : ''}${img !== undefined ? icon(img, 'sm') : ''}<div class="tx"><div class="gt">${esc(t)}</div>${s ? `<div class="gd">${esc(s)}</div>` : ''}</div>${v ? `<span class="v">${v}</span>` : ''}</div>`;
+  const rows = (list) => `<div class="rows">${list.join('')}</div>`;
+  const listTile = (title, list, { size = 'tall', at, more: m } = {}) => `<article class="tile plain list ${size}"><h3 ${press(at)}>${esc(title)}</h3>${list.join('') || '<p>Không có.</p>'}${m || ''}</article>`;
+  const move = (d, isNew) => (isNew ? '<span class="nw">mới</span>' : d > 0 ? `<span class="up">▲${d}</span>` : d < 0 ? `<span class="down">▼${-d}</span>` : '');
+  const viewSeg = () => seg('full', [[false, 'Thẻ'], [true, 'Bảng số liệu']], 'Cách xem');
+  const kv = (list) => `<div class="kv">${list.filter(Boolean).map(([l, v]) => `<div><b>${v ?? '–'}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
+  const ext = (url, text, cls = '') => (url ? `<a class="btn ${cls}" target="_blank" rel="noopener" href="${esc(url)}">${esc(text)}</a>` : '');
+  const ytUrl = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  // icon của một nhóm khoá game: bỏ game không có icon và game trùng tên ở hai store
+  const uniqTitle = (keys) => { const s = new Set(); return keys.filter((k) => { const t = shortName(D.apps[k]?.t || k).toLowerCase(); return !s.has(t) && s.add(t); }); };
+  const iconsOf = (keys) => uniqTitle(keys).map((k) => D.apps[k]?.i || D.cache['newgames.json']?.items?.find((x) => x.key === k)?.icon).filter(Boolean);
+
+  /* ----- hộp chi tiết ----- */
+  const DT = {}; // loại -> hàm (khoá) => { title, sub, img, hue, acts, body }
+  let lastFocus = null;
+  function showModal(html) { lastFocus = $('#modal').hidden ? document.activeElement : lastFocus; $('#modal-body').innerHTML = html; paintAll($('#modal-body')); $('#modal').hidden = false; $('.modal-box').scrollTop = 0; $('.modal-x').focus({ preventScroll: true }); }
+  function closeModal() { if ($('#modal').hidden) return; $('#modal').hidden = true; $('#modal-body').innerHTML = ''; PF = null; if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true }); }
+  const detail = ({ key, title, sub, img, hue, acts, body }) => `<header class="dh${img ? ' pic' : ''}" ${hue != null ? `style="--h:${hue}"${hue >= 200 && hue < 330 ? ' data-cool' : ''}` : `data-hk="${esc(key || title)}"${img ? ` data-hi="${esc(img)}"` : ''}`}>${img ? icon(img, 'lg') : ''}<div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div></header>
+    <div class="db">${acts ? `<div class="row acts">${acts}</div>` : ''}${body}</div>`;
+  async function openDt(ref) { const i = ref.indexOf('|'); const o = await DT[ref.slice(0, i)]?.(ref.slice(i + 1)); if (o) showModal(detail(o)); }
+
   /* ================= Mô hình bảng xếp hạng ================= */
   function chartLabel(ck) {
     const [st, cat, coll] = ck.split('.');
@@ -223,10 +309,10 @@
     const links = GROUPS.map(([gk, gn, ic, pages]) => `<a href="#/${pages[0][0]}" class="${cur?.[0] === gk ? 'on' : ''}" ${cur?.[0] === gk ? 'aria-current="true"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${esc(gn)}</span>${gk === 'today' && playedToday > 0 ? `<b class="cnt" title="Game chưa chơi hôm nay">${playedToday}</b>` : ''}</a>`).join('');
     $('#tabs').innerHTML = links; $('#bottomnav').innerHTML = links;
     const [, title, purpose] = pageOf(S.tab);
-    $('#ptitle').innerHTML = `<h1>${esc(title)}</h1><p>${esc(purpose)}</p>`;
+    const day = S.tab === 'home' && (S.rep.day || D.meta?.latest);
+    $('#ptitle').innerHTML = day ? `<h1>${esc(new Date(day + 'T12:00:00').toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase()))}</h1>` : `<h1>${esc(title)}</h1><p>${esc(purpose)}</p>`;
     document.title = `${title} – Chart Tracker`;
     $('#subtabs').innerHTML = cur ? cur[3].map(([k, n]) => `<a href="#/${k}" class="${S.tab === k ? 'on' : ''}" ${S.tab === k ? 'aria-current="page"' : ''}>${esc(n)}</a>`).join('') : '';
-    document.body.classList.remove('menu-open');
   }
   function renderStatus() {
     const m = D.meta;
@@ -279,25 +365,12 @@
   }
 
   /* ================= Thẻ game ================= */
-  function gameCard(k, { delta, from, to, isNew, badges = [], extra = '' }) {
-    const a = D.apps[k] || {};
-    const g = D.hist[S.cc] ? genreCtx(D.hist[S.cc])(k) : null;
-    const mv = isNew ? `<span class="pill nw">MỚI</span><div class="rk">#${to}</div>`
-      : `<div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}</div><div class="rk">#${from} → #${to}</div>`;
-    return `<div class="card game" data-app="${esc(k)}">
-      ${icon(a.i)}
-      <div><div class="gt">${esc(a.t || k)}</div><div class="gd">${esc(a.d || '')}</div>
-        ${g ? `<span class="tag">${esc(window.GENRE_NAME[g])}</span>` : ''}${a.ng ? '<span class="tag warn">Không phải game</span>' : ''}${extra}
-        ${badges.length ? `<div class="badges">${badges.join('')}</div>` : ''}</div>
-      <div class="mv">${mv}</div></div>`;
-  }
 
   /* ================= Tab: Tổng quan ================= */
   async function vOverview() {
     const h = await hist(S.cc);
     if (h.dates.length < 2) return emptyHist(h);
     const F = await globalFields();
-    const digest = await vDigest();
     const { i, j } = idx(h);
     const all = orderedCharts(h).flatMap((ck) => entries(h, ck, i, j)).filter((e) => passes(h, e.k));
     const weight = (e) => e.delta * (1 + (200 - e.now) / 200);
@@ -309,35 +382,33 @@
     for (const e of all) if (e.delta >= 10 || e.isNew) (byApp[e.k] ||= []).push(e);
     const multi = Object.entries(byApp).filter(([, es]) => es.length >= 2)
       .sort((a, b) => b[1].length - a[1].length || Math.max(...b[1].map((e) => e.delta || 0)) - Math.max(...a[1].map((e) => e.delta || 0)));
-    const badge = (e) => `<span>${esc(chartLabel(e.ck))} ${e.isNew ? '<span class="nw">mới #' + e.now + '</span>' : '<span class="up">▲' + e.delta + '</span>'}</span>`;
     const best = (es) => es.filter((e) => !e.isNew).sort((a, b) => b.delta - a.delta)[0] || es[0];
-    const L = { m: lim('ov-m', 9), c: lim('ov-c', 9), n: lim('ov-n', 9), f: lim('ov-f', 6) };
-    return `
-      ${fbar([F.cc, F.store, F.genre, F.cmp], [F.day, F.mech, seg('ov.sort', [['delta', 'Theo số bậc tăng'], ['weighted', 'Ưu tiên hạng cao']], 'Sắp xếp'), F.fit, F.ng], (S.day ? 1 : 0) + F.nMech + F.nNg + (S.ov.sort !== 'delta' ? 1 : 0))}
-      ${digest}
-      <div class="section"><h2>Nổi bật trên nhiều bảng <span class="tag gray">${multi.length}</span></h2>
-        <p class="desc">Game vừa tăng mạnh hoặc mới vào top ở từ 2 bảng trở lên: tín hiệu trend mạnh nhất.</p>
-        <div class="grid">${multi.slice(0, L.m).map(([k, es]) => { const b = best(es); return gameCard(k, { delta: b.delta, from: b.prev, to: b.now, isNew: b.isNew, badges: es.map(badge) }); }).join('') || '<div class="empty">Không có.</div>'}</div>
-        ${moreBtn('ov-m', multi.length, L.m)}</div>
-      <div class="section"><h2>Tăng hạng mạnh <span class="tag gray">${climbers.length}</span></h2><p class="desc">Tăng từ 10 bậc trở lên.</p>
-        <div class="grid">${climbers.slice(0, L.c).map((e) => gameCard(e.k, { delta: e.delta, from: e.prev, to: e.now, badges: [`<span>${esc(chartLabel(e.ck))}</span>`] })).join('') || '<div class="empty">Không có.</div>'}</div>
-        ${moreBtn('ov-c', climbers.length, L.c)}</div>
-      <div class="section"><h2>Mới vào top 50 <span class="tag gray">${newcomers.length}</span></h2><p class="desc">Không có trong bảng ở ngày so sánh.</p>
-        <div class="grid">${newcomers.slice(0, L.n).map((e) => gameCard(e.k, { isNew: true, to: e.now, badges: [`<span>${esc(chartLabel(e.ck))}</span>`] })).join('') || '<div class="empty">Không có.</div>'}</div>
-        ${moreBtn('ov-n', newcomers.length, L.n)}</div>
-      <div class="section"><h2>Rớt hạng mạnh <span class="tag gray">${fallers.length}</span></h2><p class="desc">Giảm từ 20 bậc trở lên.</p>
-        <div class="grid">${fallers.slice(0, L.f).map((e) => gameCard(e.k, { delta: e.delta, from: e.prev, to: e.now, badges: [`<span>${esc(chartLabel(e.ck))}</span>`] })).join('') || '<div class="empty">Không có.</div>'}</div>
-        ${moreBtn('ov-f', fallers.length, L.f)}</div>`;
+    // mỗi game một dòng trong danh sách, giữ lượt mạnh nhất
+    const uniq = (l) => { const s = new Set(); return l.filter((e) => !s.has(e.k) && s.add(e.k)); };
+    const where = (ck) => { const [st, cat, coll] = ck.split('.'); return `${STORE_NAME[st]}, ${D.meta.categories.find((c) => c.key === cat)?.name || cat}${coll === 'grossing' ? ', doanh thu' : ''}`; };
+    const row = (e) => rowItem({ at: `data-app="${esc(e.k)}"`, img: D.apps[e.k]?.i, t: shortName(D.apps[e.k]?.t), s: `#${e.now} ${where(e.ck)}`, v: move(e.delta, e.isNew) });
+    const col = (id, title, l) => { const u = uniq(l), L = lim(id, 8); return listTile(`${title} (${u.length})`, u.slice(0, L).map(row), { size: 'third', more: moreBtn(id, u.length, L) }); };
+    const M = lim('ov-m', 9), D2 = digestData(h, i, j);
+    return `${fbar([F.cc, F.store, F.genre, F.cmp], [F.day, F.mech, seg('ov.sort', [['delta', 'Theo số bậc tăng'], ['weighted', 'Ưu tiên hạng cao']], 'Sắp xếp'), F.fit, F.ng], (S.day ? 1 : 0) + F.nMech + F.nNg + (S.ov.sort !== 'delta' ? 1 : 0))}
+      <section class="section"><h2>Lên ở nhiều bảng cùng lúc</h2><p class="desc">${multi.length} game tăng mạnh hoặc mới vào ở từ 2 bảng trở lên, ${dmy(h.dates[i])} so với ${dmy(h.dates[j])}.</p>
+        ${multi.length ? tiles(multi.slice(0, M).map(([k, es], n) => { const b = best(es); return tile({ key: k, img: D.apps[k]?.i, size: n === 0 ? 'xl' : n < 3 ? 'tall' : 'mid', big: b.isNew ? `#${b.now}` : `+${b.delta}`, title: shortName(D.apps[k]?.t || k), line: b.isNew ? `Mới vào, có mặt ở ${es.length} bảng` : `Lên #${b.now}, tăng ở ${es.length} bảng`, at: `data-app="${esc(k)}"` }); })) : '<div class="empty">Không có.</div>'}
+        ${moreBtn('ov-m', multi.length, M)}</section>
+      <section class="section">${tiles([col('ov-c', 'Tăng hạng mạnh', climbers), col('ov-n', 'Mới vào top 50', newcomers), col('ov-f', 'Rớt hạng mạnh', fallers)])}</section>
+      <section class="section"><h2>Cơ chế trong top 100 miễn phí</h2><p class="desc">Bấm vào thẻ để xem ${D2.span} ngày gần nhất.</p>
+        ${tiles(D2.rows.slice(0, lim('dg', 8)).map((r) => { const d = r.now - r.prev; return tile({ hue: d > 0 ? 150 : d < 0 ? 8 : 48, size: 'small', big: r.now, title: (window.GENRE_NAME[r.k] || r.k).split(/ [(/]/)[0], line: d ? `${d > 0 ? 'Thêm' : 'Bớt'} ${Math.abs(d)} game` : 'Không đổi', at: `data-dt="dig|${esc(r.k)}"` }); }))}${moreBtn('dg', D2.rows.length, lim('dg', 8))}</section>
+      <section class="section">${tiles([`<article class="tile plain full"><h3>Điểm chính</h3><ul class="summary">${D2.bullets.map((x) => `<li>${x}</li>`).join('')}</ul></article>`])}</section>`;
   }
+  DT.dig = async (k) => {
+    const h = await hist(S.cc), { i, j } = idx(h), d = digestData(h, i, j), r = d.rows.find((x) => x.k === k); if (!r) return null;
+    return { key: k, title: window.GENRE_NAME[k] || k, sub: `${r.now} game trong top 100 miễn phí, ${ccName(S.cc)}`, acts: `<button class="btn primary" data-mech="${esc(k)}">Chi tiết cơ chế</button><button class="btn" data-gm="|${esc(k)}">Xem game trong bảng</button>`,
+      body: `${kv([['Hiện tại', r.now], [dmy(h.dates[j]), r.prev], ['Thay đổi', move(r.now - r.prev) || '0']])}<h3>${d.span} ngày gần nhất</h3>${lineChart([{ name: 'Số game', vals: r.s }], h.dates.slice(i - d.span + 1, i + 1), { h: 220, invert: false })}` };
+  };
   function emptyHist(h) {
     return `<div class="note">Chưa đủ dữ liệu để so sánh (cần ít nhất 2 ngày crawl; hiện có ${h.dates.length}). Hãy đợi lần chạy tiếp theo, hoặc chạy <code>npm run mock</code> để xem thử với dữ liệu mẫu.</div>`;
   }
 
-  /* ================= Tab: Tóm tắt ================= */
-  async function vDigest() {
-    const h = await hist(S.cc);
-    if (h.dates.length < 2) return emptyHist(h);
-    const { i, j } = idx(h);
+  /* Số liệu tóm tắt cho trang Biến động */
+  function digestData(h, i, j) {
     const g = genreCtx(h);
     const charts = orderedCharts(h);
     const all = charts.flatMap((ck) => entries(h, ck, i, j)).filter((e) => passes(h, e.k));
@@ -360,7 +431,6 @@
     }
     const jj = j - (i - span + 1);
     const rows = Object.entries(series).map(([k, s]) => ({ k, now: s[span - 1], prev: jj >= 0 ? s[jj] : s[0], s })).sort((a, b) => b.now - a.now);
-    const maxNow = Math.max(1, ...rows.map((r) => r.now));
     const risingG = [...rows].sort((a, b) => (b.now - b.prev) - (a.now - a.prev)).filter((r) => r.now - r.prev > 0).slice(0, 3);
     const pubCount = {};
     for (const e of climbers) { const d = D.apps[e.k]?.d; if (d) (pubCount[normDev(d)] ||= { name: d, n: 0, games: new Set() }).n++, pubCount[normDev(d)].games.add(D.apps[e.k].t); }
@@ -374,21 +444,7 @@
     if (multi.length) bullets.push(`Tín hiệu mạnh nhất (lên ở nhiều bảng): ${multi.map(([k, es]) => `<a href="#" data-app="${esc(k)}">${esc(D.apps[k]?.t)}</a> (${es.length} bảng)`).join(', ')}.`);
     if (topPubs.length) bullets.push(`Nhà phát hành có nhiều lượt tăng hạng nhất: ${topPubs.map((p) => `<b>${esc(p.name)}</b> (${p.n} lượt, ${p.games.size} game)`).join(', ')}.`);
     if (bestNew) bullets.push(`Game mới phát hành (≤ 30 ngày) có hạng tốt nhất: <a href="#" data-app="${esc(bestNew.k)}">${esc(D.apps[bestNew.k]?.t)}</a> – hạng #${bestNew.best}, phát hành ${dmy(D.apps[bestNew.k].rel)}.`);
-    return `<p class="desc muted">${dmy(h.dates[i])} so với ${dmy(h.dates[j])}, ${esc(D.meta.countries.find((c) => c.code === S.cc)?.name)}.</p>
-      <div class="kpis">
-        <div class="card kpi"><div class="v">${uniq.size}</div><div class="l">Game trong các bảng hôm nay</div></div>
-        <div class="card kpi"><div class="v up">${climbers.length}</div><div class="l">Lượt tăng ≥ 10 bậc</div></div>
-        <div class="card kpi"><div class="v nw">${newTop50.length}</div><div class="l">Lượt mới vào top 50</div></div>
-        <div class="card kpi"><div class="v">${freshGames.length}</div><div class="l">Game phát hành ≤ 30 ngày đang trong bảng</div></div>
-        <div class="card kpi"><div class="v">${Object.keys(byApp).filter((k) => byApp[k].length >= 2).length}</div><div class="l">Game lên ở ≥ 2 bảng</div></div>
-      </div>
-      <div class="section card"><h2 style="margin-top:0">Điểm chính</h2><ul class="summary">${bullets.map((b) => `<li>${b}</li>`).join('')}</ul></div>
-      <div class="section"><h2>Cơ chế trong top 100 miễn phí</h2><p class="desc">Số game khác nhau theo cơ chế chính, gộp các bảng miễn phí${S.store !== 'all' ? ' của ' + STORE_NAME[S.store] : ''}. Đường nhỏ: ${span} ngày gần nhất, mỗi dòng một thang riêng.</p>
-        <table><thead><tr><th>Kiểu game</th><th class="num">Hiện tại</th><th class="num">Ngày so sánh</th><th class="num">Thay đổi</th><th style="width:30%"></th><th>Xu hướng</th></tr></thead><tbody>
-        ${rows.slice(0, lim('dg', 12)).map((r) => `<tr><td>${esc(window.GENRE_NAME[r.k])}</td><td class="num">${r.now}</td><td class="num">${r.prev}</td>
-          <td class="num ${r.now > r.prev ? 'up' : r.now < r.prev ? 'down' : ''}">${r.now - r.prev > 0 ? '+' : ''}${r.now - r.prev}</td>
-          <td><div class="bar" style="width:${(r.now / maxNow * 100).toFixed(0)}%"></div></td><td>${spark(r.s, { invert: false })}</td></tr>`).join('')}
-        </tbody></table>${moreBtn('dg', rows.length, lim('dg', 12))}</div>`;
+    return { rows, bullets, span };
   }
 
   /* ================= Tab: Báo cáo & đề xuất ================= */
@@ -404,9 +460,9 @@
     const pinned = b.pinned.map((p) => `<h3 style="margin:12px 0 4px">Cơ chế bạn ghim: ${esc(p.name)} ${p.lane ? LI[p.lane] : ''}</h3><ul class="summary">${p.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`).join('');
     const concepts = (b.concepts || []).map((c, i) => `<div class="card" style="margin:8px 0"><b>Concept ${i + 1}: ${esc(c.name)}</b>
       <ul class="summary"><li>Core: ${esc(c.core)}</li><li>Meta: ${esc(c.meta)}</li>${c.ref ? `<li>Tham chiếu: ${esc(c.ref)}</li>` : ''}${c.why ? `<li>Vì sao lúc này: ${esc(c.why)}</li>` : ''}${c.risk ? `<li>Rủi ro: ${esc(c.risk)}</li>` : ''}${c.test ? `<li>Đo khi test: ${esc(c.test)}</li>` : ''}</ul>
-      <button class="btn no-print" data-idea="${esc(JSON.stringify({ title: c.name, notes: `Core: ${c.core}\nMeta: ${c.meta}\nTham chiếu: ${c.ref || ''}\nRủi ro: ${c.risk}\nĐo: ${c.test}`, source: 'Bản tin ' + b.date }))}">💡 Lưu vào sổ ý tưởng</button></div>`).join('');
+      <button class="btn no-print" data-idea="${esc(JSON.stringify({ title: c.name, notes: `Core: ${c.core}\nMeta: ${c.meta}\nTham chiếu: ${c.ref || ''}\nRủi ro: ${c.risk}\nĐo: ${c.test}`, source: 'Bản tin ' + b.date }))}">Lưu vào sổ ý tưởng</button></div>`).join('');
     const cross = (b.crossovers || []).length ? `<h3 style="margin:12px 0 4px">Hướng lai thể loại đáng chú ý <a class="gd" href="#/genres">ma trận →</a></h3><ul class="summary">${b.crossovers.map((c) => `<li><b>${esc(c.label)}</b>: ${esc(c.reason)}${c.examples.length ? ` <span class="muted">(vd: ${esc(c.examples.join(', '))})</span>` : ''}</li>`).join('')}</ul>` : '';
-    return `<div class="section card"><h2 style="margin-top:0">Bản tin kiểu cũ</h2>
+    return `<div>
       ${cross}
       ${games ? `<h3 style="margin:8px 0 4px">Game mới tăng mạnh</h3><ul class="summary" style="list-style:none;padding-left:4px">${games}</ul>` : ''}
       ${lane('green', 'Cơ chế còn cửa')}${lane('yellow', 'Nóng nhưng đông')}${lane('red', 'Nên tránh')}${pinned}
@@ -414,6 +470,55 @@
       ${b.todo?.length ? `<h3 style="margin:12px 0 4px">Việc hôm nay</h3><ol>${b.todo.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
       <p class="gd">${esc(b.confidence.join(' '))}</p></div>`;
   }
+
+  // Thẻ cho các bảng xếp hạng: 5 vị trí đầu là thẻ màu, phần còn lại là danh sách; bấm để xem số liệu
+  const podium = (list, make, row, id, total) => `${tiles(list.slice(0, 5).map((x, i) => make(x, i, ['xl', 'tall', 'tall', 'half1', 'half1'][i])))}${list.length > 5 ? `<div style="height:22px"></div>${rows(list.slice(5).map(row))}` : ''}${moreBtn(id, total, list.length)}`;
+  function chartCards(list, total, W, gname) {
+    const says = (r) => (r.isNew ? 'Mới vào bảng' : r.delta > 0 ? `Lên ${r.delta} bậc` : r.delta < 0 ? `Xuống ${-r.delta} bậc` : `Giữ hạng, có mặt ${r.days}/${W} ngày`);
+    return podium(list, (r, i, size) => tile({ key: r.k, img: D.apps[r.k]?.i, size, big: `#${r.now}`, title: shortName(D.apps[r.k]?.t || r.k), line: says(r), at: `data-app="${esc(r.k)}"` }),
+      (r) => rowItem({ at: `data-app="${esc(r.k)}"`, n: r.now, img: D.apps[r.k]?.i, t: D.apps[r.k]?.t, s: gname(r.k), v: move(r.delta, r.isNew) }), 'chart', total);
+  }
+  const ngSpeed = (x) => (x.store === 'gplay' ? (x.installsPerDay ? `${fmt(x.installsPerDay)} lượt cài mỗi ngày` : 'Chưa có lượt cài') : `${fmt(x.ratingsPerDay || 0)} đánh giá mỗi ngày`);
+  const ngShort = (x) => (x.store === 'gplay' ? `${fmt(x.installsPerDay || 0)}/ngày` : `${fmt(x.ratingsPerDay || 0)} đg/ngày`);
+  function ngCards(list, total) {
+    return podium(list, (x, i, size) => tile({ key: x.key, img: x.icon, size, label: `Ra mắt ${x.age} ngày`, title: shortName(x.title), line: ngSpeed(x) + (x.best < 999 ? `, đang ở #${x.best}` : ''), at: `data-ng="${esc(x.key)}"` }),
+      (x) => rowItem({ at: `data-ng="${esc(x.key)}"`, img: x.icon, t: x.title, s: `${x.age} ngày, ${STORE_NAME[x.store]}${x.best < 999 ? `, #${x.best}` : ''}`, v: ngShort(x) }), 'ng', total);
+  }
+  const cnTitle = (g) => (g.titleVi && g.titleVi !== g.title ? cap(g.titleVi) : g.title);
+  const cnMove = (g) => (g.prev == null ? move(0, true) : move(g.prev - g.rank));
+  function cnCards(list, total, ref, id) {
+    return podium(list, (g, i, size) => tile({ key: g.title, img: g.icon, size, big: `#${g.rank}`, title: cnTitle(g), line: g.channels ? `Có mặt ở ${g.channels.length} kênh` : g.taglineVi || g.dev || '', at: `data-dt="${esc(ref(g))}"` }),
+      (g) => rowItem({ at: `data-dt="${esc(ref(g))}"`, n: g.rank, img: g.icon, t: cnTitle(g), s: g.titleVi && g.titleVi !== g.title ? g.title : g.dev || '', v: cnMove(g) }), id, total);
+  }
+  const cnBoardName = (d, src, b) => `${CN_SRC_NAME[src] || src}, ${d.sources.find((s) => s.key === src)?.boards.find((x) => x.key === b)?.name || b}`;
+  function cnDetail(d, g) {
+    const tags = (g.genres || []).map((k) => d.genres.find((x) => x.key === k)?.name || k).concat((g.tags || []).slice(0, 8).map((t, i) => (typeof t === 'string' ? g.tagsVi?.[i] || t : t.vi || t.zh)));
+    return { key: g.title, img: g.icon, title: cnTitle(g), sub: [g.titleVi !== g.title && g.title, g.dev].filter(Boolean).join(', '),
+      acts: `${ext(g.url, 'Mở trang game', 'primary')}${ext(`https://search.bilibili.com/all?keyword=${encodeURIComponent(g.title)}`, 'Bilibili')}${ext(ytUrl(g.title + ' 游戏'), 'YouTube')}`,
+      body: `${kv([['Hạng', `#${g.rank}`], ['Thay đổi', cnMove(g) || 'Không đổi'], g.score != null && ['Điểm tổng hợp', g.score], g.stats?.score != null && ['Điểm trên store', g.stats.score], ['Phát hành', esc(g.released || '–')], g.firstSeen && ['Thấy lần đầu', dmy(g.firstSeen)]])}
+        ${g.tagline ? `<p>${esc(g.taglineVi || g.tagline)}</p>` : ''}${tags.length ? `<div class="chips">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${g.channels ? `<h3>Có mặt ở</h3>${rows(g.channels.map((c) => rowItem({ t: cnBoardName(d, c.src, c.board), v: `#${c.rank}` })))}` : ''}` };
+  }
+  DT.cn = async (k) => { const d = await load('china.json'); const g = d.aggregate.find((x) => String(x.key ?? x.title) === k); return g && cnDetail(d, g); };
+  DT.cnb = async (ref) => { const d = await load('china.json'); const i = ref.lastIndexOf('|'); const g = d.boards[ref.slice(0, i)]?.find((x) => x.rank === +ref.slice(i + 1)); return g && cnDetail(d, g); };
+
+  // thẻ có ảnh lớn; bấm vào ảnh (imAt) có thể khác bấm vào thẻ (at)
+  const shot = ({ key, img, title, line, at, imAt, play }) => `<article class="tile shot" data-hk="${esc(key)}" ${press(at)}><div class="im" ${imAt || ''}>${img ? `<img loading="lazy" src="${esc(img)}" alt="" onerror="this.remove()">` : ''}${play ? `<span class="play">${esc(play)}</span>` : ''}</div><h3>${esc(title)}</h3>${line ? `<p>${esc(line)}</p>` : ''}</article>`;
+  function steamCards(list, total) {
+    const says = (r) => [r.g.reviews ? `${r.g.pct}% khen` : 'Chưa có đánh giá', r.g.price].filter(Boolean).join(', ');
+    return `<div class="shots-g">${list.slice(0, 12).map((r) => shot({ key: r.id, img: r.g.img, title: `${r.rank}. ${r.g.name || r.id}`, line: says(r), at: `data-dt="st|${esc(r.id)}"` })).join('')}</div>
+      ${list.length > 12 ? `<div style="height:22px"></div>${rows(list.slice(12).map((r) => rowItem({ at: `data-dt="st|${esc(r.id)}"`, n: r.rank, t: r.g.name || r.id, s: says(r), v: r.prev === undefined ? '' : r.prev == null ? move(0, true) : move(r.prev - r.rank) })))}` : ''}`;
+  }
+  DT.st = async (id) => {
+    const d = await load('steam.json'), g = d.games[id]; if (!g) return null;
+    const on = d.boardList.filter((b) => d.boards[b.key]?.ids.map(String).includes(id)).map((b) => ({ b, B: d.boards[b.key], n: d.boards[b.key].ids.map(String).indexOf(id) + 1 }));
+    const peak = on.find((x) => x.B.peak)?.B.peak[id], weeks = on.find((x) => x.B.weeks)?.B.weeks[id];
+    return { key: id, title: g.name || id, sub: [g.dev, g.pub !== g.dev && g.pub].filter(Boolean).join(', '),
+      acts: `${ext(`https://store.steampowered.com/app/${id}/`, 'Mở trên Steam', 'primary')}${g.trailer ? `<button class="btn" data-mp4="${esc(g.trailer)}">Xem trailer</button>` : ''}${ext(`https://steamdb.info/app/${id}/`, 'SteamDB')}${ext(ytUrl((g.name || '') + ' gameplay'), 'YouTube')}${ext(`https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}`, 'Bilibili')}`,
+      body: `${g.img ? `<img class="banner" src="${esc(g.img)}" alt="" onerror="this.remove()">` : ''}${kv([['Người chơi khen', g.reviews ? `${g.pct}%` : '–'], ['Số đánh giá', fmt(g.reviews)], ['Giá', `${esc(g.price || '–')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}`], ['Phát hành', esc(g.rel || '–')], peak != null && ['Đỉnh người chơi hôm qua', fmt(peak)], weeks != null && ['Số tuần trên bảng bán chạy', weeks]])}
+        ${g.desc ? `<p>${esc(g.desc)}</p>` : ''}<div class="chips">${(g.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+        <h3>Đang nằm trong bảng</h3>${rows(on.map((x) => rowItem({ n: x.n, t: x.b.name, v: x.B.prev === undefined ? '' : x.B.prev?.[id] == null ? move(0, true) : move(x.B.prev[id] - x.n) })))}` };
+  };
 
   /* ================= Tab: Bảng xếp hạng ================= */
   async function vChart() {
@@ -424,7 +529,7 @@
     const { i, j } = idx(h);
     const catOpts = D.meta.categories.filter((c) => c[C.store]).map((c) => [c.key, c.name]);
     const F = await globalFields();
-    const filters = fbar([F.cc,
+    const filters = fbar([viewSeg(), F.cc,
       `${seg('chart.store', [['gplay', 'Google Play'], ['ios', 'App Store']], 'Store')}
       ${sel('chart.cat', catOpts, 'Danh mục')}
       ${seg('chart.coll', D.meta.collections.map((c) => [c.key, c.name]), 'Bảng')}
@@ -435,7 +540,7 @@
     if (!h.charts[ck]) return filters + `<div class="empty">Không có bảng này (danh mục này không có trên store đã chọn, hoặc chưa có dữ liệu ngày này).</div>`;
     const W = Math.min(C.win, h.dates.length), w0 = i - W + 1;
     const q = C.q.trim().toLowerCase();
-    let rows = entries(h, ck, i, j).filter((e) => e.now && passes(h, e.k, 'all')).map((e) => {
+    let rows_ = entries(h, ck, i, j).filter((e) => e.now && passes(h, e.k, 'all')).map((e) => {
       const win = e.arr.slice(w0, i + 1);
       while (win.length < W) win.push(0);
       const on = win.filter(Boolean);
@@ -443,44 +548,55 @@
       const score = Math.round((201 - e.now) * 0.5 + Math.max(e.delta || 0, 0) + (days / W) * 40 + (e.isNew ? 15 : 0));
       return { ...e, win, days, best, score };
     });
-    if (C.move === 'up') rows = rows.filter((r) => r.delta > 0);
-    if (C.move === 'down') rows = rows.filter((r) => r.delta < 0);
-    if (C.move === 'new') rows = rows.filter((r) => r.isNew);
-    if (q) rows = rows.filter((r) => `${D.apps[r.k]?.t} ${D.apps[r.k]?.d}`.toLowerCase().includes(q));
+    if (C.move === 'up') rows_ = rows_.filter((r) => r.delta > 0);
+    if (C.move === 'down') rows_ = rows_.filter((r) => r.delta < 0);
+    if (C.move === 'new') rows_ = rows_.filter((r) => r.isNew);
+    if (q) rows_ = rows_.filter((r) => `${D.apps[r.k]?.t} ${D.apps[r.k]?.d}`.toLowerCase().includes(q));
     const sorters = { rank: (a, b) => a.now - b.now, delta: (a, b) => (b.delta ?? 999) - (a.delta ?? 999), score: (a, b) => b.score - a.score, days: (a, b) => b.days - a.days || a.now - b.now, best: (a, b) => a.best - b.best };
-    rows.sort(sorters[C.sort] || sorters.rank);
-    const L = lim('chart', 100);
+    rows_.sort(sorters[C.sort] || sorters.rank);
+    const L = lim('chart', S.full ? 100 : 53);
     const g = genreCtx(h);
-    return filters + `<p class="desc" style="color:var(--muted);margin:0 0 8px">${esc(chartLabel(ck))} · ${dmy(h.dates[i])} · ${rows.length} game${S.fitOnly && D.fit ? ' đúng hồ sơ' : ''} · so với ${dmy(h.dates[j])}</p>
+    if (!S.full) return `${filters}<p class="desc">${esc(soft(chartLabel(ck)))}, ${dmy(h.dates[i])}. ${rows_.length} game${S.fitOnly && D.fit ? ' đúng hồ sơ' : ''}.</p>${chartCards(rows_.slice(0, L), rows_.length, W, (k) => window.GENRE_NAME[g(k)] || '')}`;
+    return filters + `<p class="desc" style="color:var(--muted);margin:0 0 8px">${esc(chartLabel(ck))} · ${dmy(h.dates[i])} · ${rows_.length} game${S.fitOnly && D.fit ? ' đúng hồ sơ' : ''} · so với ${dmy(h.dates[j])}</p>
       <table><thead><tr><th class="num">#</th><th class="num">±</th><th>Game</th><th>Hạng ${W} ngày</th><th class="num">Tốt nhất</th><th class="num">Ngày trong bảng</th><th>Cơ chế</th><th class="num">Rating</th></tr></thead><tbody>
-      ${rows.slice(0, L).map((r) => { const a = D.apps[r.k] || {}; const gg = g(r.k); return `<tr class="click" data-app="${esc(r.k)}">
+      ${rows_.slice(0, L).map((r) => { const a = D.apps[r.k] || {}; const gg = g(r.k); return `<tr class="click" data-app="${esc(r.k)}">
         <td class="num"><b>${r.now}</b></td>
         <td class="num">${r.isNew ? '<span class="pill nw">MỚI</span>' : r.delta == null ? '' : r.delta > 0 ? `<span class="up">▲${r.delta}</span>` : r.delta < 0 ? `<span class="down">▼${-r.delta}</span>` : '<span style="color:var(--muted)">–</span>'}</td>
         <td><div class="tname">${icon(a.i, 'sm')}<div><div class="gt">${esc(a.t)}</div><div class="gd">${esc(a.d || '')}</div></div></div></td>
         <td>${spark(r.win, { w: 130, h: 32 })}</td><td class="num">#${r.best}</td><td class="num">${r.days}/${W}</td>
         <td>${gg ? `<span class="tag">${esc(window.GENRE_NAME[gg])}</span>` : ''}</td><td class="num">${a.sc ? a.sc.toFixed(1) + '★' : '–'}</td></tr>`; }).join('')}
-      </tbody></table>${moreBtn('chart', rows.length, L)}`;
+      </tbody></table>${moreBtn('chart', rows_.length, L)}`;
   }
+
+  // game của một nhà phát hành: theo mã tài khoản, nếu thiếu thì theo tên
+  function pubGames(accs) {
+    const ids = new Set(accs.map((p) => `${p.store}:${p.devId}`)), names = new Set(accs.map((p) => normDev(p.name)));
+    return Object.keys(D.apps).filter((k) => ids.has(`${store(k)}:${D.apps[k].di}`) || names.has(normDev(D.apps[k].d)));
+  }
+  const bestNow = (h) => { const n = h.dates.length - 1, m = {}; for (const ch of Object.values(h.charts)) for (const [k, a] of Object.entries(ch)) if (a[n] && a[n] < (m[k] || 999)) m[k] = a[n]; return m; };
+  async function pubCards(d) {
+    const best = bestNow(await hist('us')), by = {};
+    for (const p of d.publishers) (by[p.seed || p.name] ||= []).push(p);
+    const list = Object.entries(by).map(([n, a]) => ({ n, a, inChart: a.reduce((s, p) => s + (p.inChart || 0), 0), best: Math.min(...a.map((p) => p.bestRank || 999)), fresh: a.reduce((s, p) => s + (p.newApps || 0), 0), g: pubGames(a).sort((x, y) => (best[x] || 999) - (best[y] || 999)) })).sort((a, b) => b.inChart - a.inChart);
+    const L = lim('pubnew', 6);
+    return `<section class="section"><h2>Game mới của họ</h2><p class="desc">Thấy lần đầu trong 14 ngày.</p>${d.newApps.length ? tiles(d.newApps.slice(0, L).map((x) => tile({ key: x.key, img: x.icon, size: 'mid', label: x.seed || x.dev, title: shortName(x.title), line: x.chart ? `Đang ở #${x.chart.rank}` : x.released ? `Phát hành ${dmy(x.released)}` : '', at: `data-ng="${esc(x.key)}"` }))) : '<div class="empty">Chưa có game mới.</div>'}${moreBtn('pubnew', d.newApps.length, L)}</section>
+      <section class="section"><h2>Nhà phát hành đang theo dõi</h2>${tiles(list.map((p, i) => tile({ key: p.n, size: i < 2 ? 'wide' : 'small', title: p.n, line: p.inChart ? `${p.inChart} game trong bảng, tốt nhất #${p.best}` : 'Chưa có game trong bảng', icons: iconsOf(p.g.slice(0, 5)), at: `data-dt="pub|${esc(p.n)}"` })))}</section>`;
+  }
+  DT.pub = async (n) => {
+    const a = (await load('publishers.json')).publishers.filter((p) => (p.seed || p.name) === n); if (!a.length) return null;
+    const best = bestNow(await hist('us')), g = pubGames(a).sort((x, y) => (best[x] || 999) - (best[y] || 999)).slice(0, 24), sum = (f) => a.reduce((s, p) => s + (p[f] || 0), 0), b = Math.min(...a.map((p) => p.bestRank || 999));
+    return { key: n, title: n, sub: `${a.length} tài khoản đang theo dõi`, body: `${kv([['Tổng số game', sum('apps')], ['Game trong bảng', sum('inChart')], ['Hạng tốt nhất', b < 999 ? '#' + b : '–'], ['Game mới', sum('newApps')]])}
+      ${g.length ? `<h3>Game trên bảng xếp hạng</h3>${rows(g.map((k) => rowItem({ at: `data-app="${esc(k)}"`, img: D.apps[k].i, t: D.apps[k].t, s: STORE_NAME[store(k)], v: best[k] ? `#${best[k]} Mỹ` : '' })))}` : ''}
+      <h3>Tài khoản</h3>${a.map((p) => `<div class="acc"><div><a target="_blank" rel="noopener" href="${p.store === 'gplay' ? 'https://play.google.com/store/apps/developer?id=' + encodeURIComponent(p.devId) : 'https://apps.apple.com/us/developer/id' + esc(p.devId)}">${esc(p.name)}</a><div class="gd">${STORE_NAME[p.store]}, ${p.apps ?? 0} game, lấy ngày ${p.lastFetch ? new Date(p.lastFetch).toLocaleDateString('vi-VN') : '–'}</div>${p.lastError ? `<div class="gd down">${esc(p.lastError)}</div>` : ''}</div>${followBtn(p.store, p.devId, p.seed)}</div>`).join('')}` };
+  };
 
   /* ================= Tab: Nhà phát hành ================= */
   async function vPubs() {
     const view = seg('pub.view', [['watch', 'Nhà phát hành đang theo dõi'], ['charts', 'Thống kê từ bảng xếp hạng']], '');
-    if (S.pub.view === 'charts') { const F = await globalFields(); return view + '<div style="height:12px"></div>' + fbar([F.cc, F.store, F.genre], [F.mech, F.cmp, F.day, F.fit, F.ng], F.nMech + F.nDay + F.nNg) + await vPubsCharts(); }
+    if (S.pub.view === 'charts') { const F = await globalFields(); return `<div class="fbar">${view}</div>` + fbar([F.cc, F.store, F.genre], [F.mech, F.cmp, F.day, F.fit, F.ng], F.nMech + F.nDay + F.nNg) + await vPubsCharts(); }
     const d = await load('publishers.json');
     if (!d?.publishers) return view + '<div class="note">Chưa có dữ liệu nhà phát hành. Dữ liệu sẽ có sau lần crawl đầu tiên.</div>';
-    const seeds = new Set(d.publishers.map((p) => p.seed));
-    const L = lim('pubnew', 40);
-    return view + `<p class="desc muted" style="margin-top:12px">${d.publishers.length} tài khoản của ${seeds.size} nhà phát hành · cập nhật cùng quy trình hằng ngày. Theo dõi thêm: mở trang một game rồi bấm "Theo dõi nhà phát hành"${D.meta.repo ? '' : ' (hoặc sửa <code>config/publishers.json</code>)'}.</p>
-      <div class="section"><h2>Game mới phát hiện (14 ngày)</h2><p class="desc">Lần lấy đầu tiên của mỗi tài khoản chỉ ghi nhận danh sách gốc; game ra sau đó mới được tính là mới.</p>
-        <div class="grid">${d.newApps.slice(0, L).map((x) => `<div class="card game" data-ng="${esc(x.key)}">${icon(x.icon)}<div><div class="gt">${esc(x.title)}</div><div class="gd">${esc(x.seed || x.dev)} · ${STORE_NAME[x.store]}</div>
-          <div class="badges"><span>thấy lần đầu ${dmy(x.firstSeen)}</span>${x.released ? `<span>phát hành ${dmy(x.released)}</span>` : ''}${x.installs != null ? `<span>${fmt(x.installs)}+ lượt cài</span>` : x.ratings != null ? `<span>${fmt(x.ratings)} đánh giá</span>` : ''}${x.chart ? `<span class="up">đang ở #${x.chart.rank}</span>` : ''}</div></div><div class="mv"></div></div>`).join('') || '<div class="empty">Chưa có game mới (cần ít nhất 2 lần crawl).</div>'}</div>${moreBtn('pubnew', d.newApps.length, L)}</div>
-      <div class="section"><h2>Tài khoản đang theo dõi</h2>
-      <table><thead><tr><th>Nhà phát hành</th><th>Store</th><th>Tài khoản</th><th class="num">Số game</th><th class="num">Game mới</th><th class="num">Trong chart</th><th class="num">Hạng tốt nhất</th><th>Lần lấy</th><th></th></tr></thead><tbody>
-      ${d.publishers.map((p) => `<tr><td><b>${esc(p.seed || '')}</b></td><td>${STORE_NAME[p.store]}</td>
-        <td><a target="_blank" rel="noopener" href="${p.store === 'gplay' ? 'https://play.google.com/store/apps/developer?id=' + encodeURIComponent(p.devId) : 'https://apps.apple.com/us/developer/id' + esc(p.devId)}">${esc(p.name)}</a>${p.lastError ? `<div class="down gd">${esc(p.lastError)}</div>` : ''}</td>
-        <td class="num">${p.apps ?? '–'}</td><td class="num nw">${p.newApps || ''}</td><td class="num">${p.inChart || ''}</td><td class="num">${p.bestRank ? '#' + p.bestRank : '–'}</td>
-        <td class="gd">${p.lastFetch ? new Date(p.lastFetch).toLocaleDateString('vi-VN') : ''}</td><td>${followBtn(p.store, p.devId, p.seed)}</td></tr>`).join('')}
-      </tbody></table></div>`;
+    return `<div class="fbar">${view}</div>${await pubCards(d)}`;
   }
 
   async function vPubsCharts() {
@@ -556,20 +672,21 @@
     const sorters = { mom: (a, b) => b.momentum - a.momentum || speed(b) - speed(a), inst: (a, b) => (b.installs || b.ratings || 0) - (a.installs || a.ratings || 0), gain: (a, b) => (b.store === 'gplay' ? b.installsGain : b.ratingsGain) - (a.store === 'gplay' ? a.installsGain : a.ratingsGain), rating: (a, b) => (b.score || 0) - (a.score || 0), rel: (a, b) => b.rel.localeCompare(a.rel), rank: (a, b) => a.best - b.best };
     list.sort(sorters[N.sort] || sorters.mom);
     const total = data.items.filter((x) => x.age <= N.win);
-    const L = lim('ng', 60);
+    const L = lim('ng', S.full ? 60 : 47);
     const puzzleCount = total.filter((x) => window.genreOf(x.title, /puzzle/i.test(x.genre || ''))).length;
     const F = await globalFields();
-    return `${fbar([`${D.tags ? '' : seg('ng.cat', [['all', `Tất cả game ${total.length}`], ['puzzle', `Puzzle ${puzzleCount}`]], 'Nhóm')}
+    const table = S.full;
+    return `${fbar([viewSeg(), `${D.tags ? '' : seg('ng.cat', [['all', `Tất cả game ${total.length}`], ['puzzle', `Puzzle ${puzzleCount}`]], 'Nhóm')}
       ${seg('ng.win', [[7, '7 ngày'], [14, '14 ngày'], [30, '30 ngày'], [60, '60 ngày']], 'Phát hành trong')}
       ${seg('ng.store', [['all', 'Cả hai'], ['gplay', 'Google Play'], ['ios', 'App Store']], 'Store')}`, F.genre, F.mech, search('ng.q', 'Tên game, NPH, từ khoá…')], [`${sel('ng.scale', SCALES, 'Quy mô tối thiểu')}
       ${seg('ng.rating', [[0, 'Mọi rating'], [4, '≥ 4.0★'], [4.5, '≥ 4.5★']], 'Rating')}
       ${sel('ng.sort', [['mom', 'Đà tăng'], ['gain', 'Tăng gần đây'], ['inst', 'Lượt cài / đánh giá'], ['rating', 'Rating'], ['rel', 'Mới phát hành trước'], ['rank', 'Hạng hiện tại']], 'Sắp xếp')}
       `, `<div class="field"><span>Phạm vi</span><div class="row">${chk('ng.hideCharted', 'Ẩn game đã vào chart')} ${D.fit ? chk('fitOnly', 'Chỉ game đúng hồ sơ') : ''}</div></div>`], (N.scale ? 1 : 0) + (N.rating ? 1 : 0) + (N.sort !== 'mom' ? 1 : 0) + (N.hideCharted ? 1 : 0))}
-      <p class="desc muted">${list.length} game · tổng ${data.items.filter((x) => x.store === 'gplay').length} Google Play + ${data.items.filter((x) => x.store === 'ios').length} App Store phát hành trong ${data.days} ngày · quét ${dmy(data.updated)}. Quét riêng từng store theo ${data.terms.length} từ khoá thể loại (Mỹ); Google Play lan thêm theo "game tương tự". Đà tăng = phân vị tốc độ khoảng 7 ngày gần nhất trong cùng store (Android: lượt cài/ngày; iOS: đánh giá/ngày ở Mỹ); game mới thấy dưới 3 ngày tạm dùng trung bình từ ngày ra mắt. Không phải toàn bộ game mới trên store.</p>
-      ${data.trends?.length ? `<div class="section"><h2>Kiểu game đang bị clone</h2><p class="desc">Tên game có từ 3 studio cùng ra trong ${data.days} ngày. Bấm để lọc.</p>
+      <p class="desc">${list.length} game, quét ngày ${dmy(data.updated)} theo ${data.terms.length} từ khoá. Đây không phải toàn bộ game mới trên store.</p>
+      ${data.trends?.length ? `<details class="section fold" ${N.cluster ? 'open' : ''}><summary>Kiểu game đang bị clone (${data.trends.length})</summary><p class="desc">Tên game có từ 3 studio cùng ra trong ${data.days} ngày. Bấm để lọc.</p>
         <div class="chips">${N.cluster ? `<button class="chip on" data-k="ng.cluster" data-v="">✕ ${esc(data.trends.find((t) => t.key === N.cluster)?.name || N.cluster)}</button>` : ''}
-        ${data.trends.filter((t) => !S.fitOnly || !D.fit || data.items.some((x) => x.cluster === t.key && isFit(x.key))).map((t) => `<button class="chip ${N.cluster === t.key ? 'on' : ''}" data-k="ng.cluster" data-v="${esc(t.key)}">${esc(t.name)} · ${t.devs} studio <b>(Android ${t.gplay}, iOS ${t.ios})</b></button>`).join('')}</div></div>` : ''}
-      <table><thead><tr><th>Game</th><th>Phát hành</th><th class="num">Lượt cài / đánh giá</th><th class="num">Tốc độ</th><th class="num">Tăng</th><th class="num">Đà tăng</th><th>Tìm thấy qua</th></tr></thead><tbody>
+        ${data.trends.filter((t) => !S.fitOnly || !D.fit || data.items.some((x) => x.cluster === t.key && isFit(x.key))).map((t) => `<button class="chip ${N.cluster === t.key ? 'on' : ''}" data-k="ng.cluster" data-v="${esc(t.key)}">${esc(t.name)} · ${t.devs} studio <b>(Android ${t.gplay}, iOS ${t.ios})</b></button>`).join('')}</div></details>` : ''}
+      ${!table ? ngCards(list.slice(0, L), list.length) : `<table><thead><tr><th>Game</th><th>Phát hành</th><th class="num">Lượt cài / đánh giá</th><th class="num">Tốc độ</th><th class="num">Tăng</th><th class="num">Đà tăng</th><th>Tìm thấy qua</th></tr></thead><tbody>
       ${list.slice(0, L).map((x) => { const gg = D.tags ? tagOf(x.key)?.m?.[0] : window.genreOf(x.title, /puzzle/i.test(x.genre || '')); const gain = x.store === 'gplay' ? x.installsGain : x.ratingsGain; return `<tr class="click" data-ng="${esc(x.key)}">
         <td><div class="tname">${icon(x.icon, 'sm')}<div><div class="gt">${esc(x.title)}</div><div class="gd">${esc(x.dev || '')} · ${STORE_NAME[x.store]}${x.best < 999 ? ` · <span class="up">đã vào chart #${x.best}</span>` : ''}</div>
           ${gg ? `<span class="tag">${esc(window.GENRE_NAME[gg])}</span>` : x.genre ? `<span class="tag gray">${esc(x.genre)}</span>` : ''}${followed.has(`${x.store}:${x.devId}`) ? '<span class="tag" style="background:var(--new-soft);color:var(--new)">NPH đang theo dõi</span>' : ''}</div></div></td>
@@ -579,7 +696,7 @@
         <td class="num">${gain ? `<span class="up">+${fmt(gain)}</span><br><span class="gd">${x.gainDays} ngày</span>` : '–'}</td>
         <td class="num"><div class="meter"><i style="width:${x.momentum}%"></i></div> ${x.momentum}</td>
         <td class="gd">${esc(x.foundBy || '')}<br>thấy ${dmy(x.firstSeen)}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Không có game phù hợp.</td></tr>'}
-      </tbody></table>${moreBtn('ng', list.length, L)}`;
+      </tbody></table>${moreBtn('ng', list.length, L)}`}`;
   }
 
   /* ================= Tab: Quảng cáo ================= */
@@ -607,25 +724,13 @@
     const MN = Object.fromEntries((D.cache['reports/latest.json']?.mechanics || []).map((m) => [m.key, m.name]));
     const W = d.weights || {};
     const L = lim('ads', 48);
-    const PL = { TIKTOK: 'TikTok', FACEBOOK: 'FB', INSTAGRAM: 'IG', AUDIENCE_NETWORK: 'AN', MESSENGER: 'MSG', THREADS: 'TH', GOOGLE: 'Google', APPSTORE_SEARCH_RESULTS: 'Kết quả tìm kiếm', APPSTORE_TODAY_TAB: 'Tab Today', APPSTORE_SEARCH_TAB: 'Tab tìm kiếm', APPSTORE_PRODUCT_PAGE: 'Trang sản phẩm' };
-    return `<details class="howto"><summary>Cách dùng trang này</summary><div>Xem đối thủ <b>cùng kiểu game với bạn</b> đang quảng cáo thế nào: video mở đầu ra sao, bán cảm giác gì.
-      Quảng cáo <b>chạy càng lâu</b> và <b>nhân càng nhiều bản</b> thì càng có khả năng đang có lãi, nên đáng học để làm video test cho prototype. Mặc định chỉ hiện game đúng hồ sơ; chọn "Tất cả" để xem cả game lớn.</div></details>
-      ${fbar([`${hasFit ? seg('ads.scope', [['fit', 'Đúng hồ sơ'], ['all', 'Tất cả']], 'Phạm vi') : ''}${sel('ads.mech', [['', 'Mọi cơ chế'], ...Object.entries(mechCount).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${MN[k] || k} · ${n} QC`])], 'Cơ chế')}${sel('ads.game', [['', `Mọi game (${games.length})`], ...games], 'Game')}${search('ads.q', 'Game, trang, nội dung…')}`], [`${D.tags ? sel('ads.ug', [['', 'Mọi thể loại'], ...D.tagDefs.genres.map((g) => [g.key, g.name])], 'Thể loại') : ''}${seg('ads.src', [['', 'Mọi nguồn'], ...Object.entries(d.sources).filter(([k]) => d.sourceCounts?.[k]).map(([k, v]) => [k, `${v} ${d.sourceCounts?.[k] || 0}`])], 'Nguồn')}${sel('ads.format', [['', 'Mọi định dạng'], ...formats.map((f) => [f, f])], 'Định dạng')}${seg('ads.run', [[0, 'Mọi thời lượng'], [7, '≥ 7 ngày'], [30, '≥ 30 ngày'], [60, '≥ 60 ngày']], 'Thời gian chạy')}${sel('ads.sort', [['score', 'Điểm'], ['days', 'Số ngày chạy'], ['variants', 'Số bản nhân'], ['new', 'Mới bắt đầu']], 'Sắp xếp')}`, `<div class="field"><span>Phạm vi</span><div class="row">${chk('ads.onlyActive', 'Chỉ đang chạy')} ${chk('ads.onlyNew', 'Chỉ mới thấy (7 ngày)')} ${chk('ads.perGame', 'Tối đa 3 QC mỗi game')}</div></div>`], ['ug', 'src', 'format', 'run', 'onlyActive', 'onlyNew'].filter((k) => A[k]).length + (A.sort !== 'score' ? 1 : 0))}
-      <p class="desc"><b>${list.length}</b> quảng cáo khớp bộ lọc${A.perGame !== false && !A.game ? ' (đang hiện tối đa 3 quảng cáo tốt nhất mỗi game; bỏ chọn ô trên hoặc chọn 1 game để xem hết)' : ''}.</p>
-      <p class="desc muted">${fmt(d.total)} quảng cáo của ${games.length} game, quét ${dmy(d.updated)}. Điểm chủ yếu dựa trên số ngày chạy và số bản nhân, vì không nguồn nào công khai lượt xem.</p>
+    return `${fbar([`${hasFit ? seg('ads.scope', [['fit', 'Đúng hồ sơ'], ['all', 'Tất cả']], 'Phạm vi') : ''}${sel('ads.mech', [['', 'Mọi cơ chế'], ...Object.entries(mechCount).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${MN[k] || k} · ${n} QC`])], 'Cơ chế')}${sel('ads.game', [['', `Mọi game (${games.length})`], ...games], 'Game')}${search('ads.q', 'Game, trang, nội dung…')}`], [`${D.tags ? sel('ads.ug', [['', 'Mọi thể loại'], ...D.tagDefs.genres.map((g) => [g.key, g.name])], 'Thể loại') : ''}${seg('ads.src', [['', 'Mọi nguồn'], ...Object.entries(d.sources).filter(([k]) => d.sourceCounts?.[k]).map(([k, v]) => [k, `${v} ${d.sourceCounts?.[k] || 0}`])], 'Nguồn')}${sel('ads.format', [['', 'Mọi định dạng'], ...formats.map((f) => [f, f])], 'Định dạng')}${seg('ads.run', [[0, 'Mọi thời lượng'], [7, '≥ 7 ngày'], [30, '≥ 30 ngày'], [60, '≥ 60 ngày']], 'Thời gian chạy')}${sel('ads.sort', [['score', 'Điểm'], ['days', 'Số ngày chạy'], ['variants', 'Số bản nhân'], ['new', 'Mới bắt đầu']], 'Sắp xếp')}`, `<div class="field"><span>Phạm vi</span><div class="row">${chk('ads.onlyActive', 'Chỉ đang chạy')} ${chk('ads.onlyNew', 'Chỉ mới thấy (7 ngày)')} ${chk('ads.perGame', 'Tối đa 3 QC mỗi game')}</div></div>`], ['ug', 'src', 'format', 'run', 'onlyActive', 'onlyNew'].filter((k) => A[k]).length + (A.sort !== 'score' ? 1 : 0))}
+      <p class="desc">${list.length} quảng cáo${A.perGame !== false && !A.game ? ', tối đa 3 bản tốt nhất mỗi game' : ''}. Bản chạy lâu và được nhân nhiều lên trước, vì thường đang có lãi. Quét ngày ${dmy(d.updated)}.</p>
       ${(() => { // chỉ báo khi nguồn đang dùng bị lấy thiếu; chi tiết kỹ thuật nằm ở trang Tình trạng nguồn
         const v = d.sourceStatus?.Google; const all = v ? v.ok + v.fail + v.skipped : 0;
         return v && d.sourceCounts?.google && v.ok < 0.9 * all ? `<p class="gd">Google giới hạn lượt gọi nên hôm nay chỉ làm mới được ${v.ok}/${all} game; phần còn lại dùng dữ liệu lần trước. <a href="#/health">Tình trạng nguồn</a></p>` : '';
       })()}
-      <div class="grid ads">${list.slice(0, L).map((x, i) => `<div class="card ad">
-        <div class="ad-media" ${x.video ? `data-play="${esc(x.video)}"` : ''}>${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : `<div class="ad-text">${esc(x.body || x.title || x.format)}</div>`}${x.video ? '<span class="play">▶ video</span>' : ''}</div>
-        <div class="b"><div class="row" style="justify-content:space-between"><span class="pill" style="background:var(--accent-soft);color:var(--accent)">#${i + 1} · ${esc(d.sources[x.source] || x.source)}</span>
-          <b class="score" title="Ngày chạy ${(x.parts?.days * 100 | 0)}% · Hiển thị ${(x.parts?.impressions * 100 | 0)}% · Bản nhân ${(x.parts?.variants * 100 | 0)}% · Nền tảng ${(x.parts?.platforms * 100 | 0)}%">${x.score}</b></div>
-          <div class="gt" style="margin-top:6px">${esc(x.gameName)}</div><div class="gd">${esc(x.page || '')}</div>
-          ${x.body ? `<div class="gd clamp">${esc(x.body)}</div>` : ''}
-          <div class="kv3"><div><b>${x.days}</b><span>ngày chạy</span></div><div><b>#${x.imprRank}</b><span>hiển thị /${x.imprTotal}</span></div><div><b>${x.variants}</b><span>bản nhân</span></div></div>
-          <div class="gd">${x.active ? '🟢 đang chạy' : '⏹ đã dừng'}${x.isNew ? ' · <span class="nw">mới</span>' : ''} · ${esc(x.format)} · ${(x.platforms || []).map((p) => PL[p] || p).join(' ')}</div>
-          <div class="gd">từ ${dmy(x.startDate)}${x.active ? '' : ' đến ' + dmy(x.endDate)} · <a target="_blank" rel="noopener" href="${esc(x.libraryUrl)}">Thư viện ↗</a></div></div></div>`).join('') || '<div class="empty">Không có quảng cáo phù hợp.</div>'}</div>
+      ${list.length ? `<div class="shots-g">${list.slice(0, L).map(adCard).join('')}</div>` : '<div class="empty">Không có quảng cáo phù hợp.</div>'}
       ${moreBtn('ads', list.length, L)}`;
   }
 
@@ -646,12 +751,8 @@
     return sub + `<div class="filters" style="margin-top:12px">
       ${sel('vid.src', [['', 'Mọi nguồn'], ...srcs.map((s) => [s, `${s} (${d.items.filter((x) => x.source === s).length})`])], 'Nguồn')}
       ${sel('vid.mech', [['', 'Mọi cơ chế'], ...mechOpts], 'Cơ chế')} ${search('vid.q', 'Tên game…')} ${chk('vid.onlyChart', 'Chỉ game đang trong chart')} ${chk('vid.onlyNew', 'Chỉ mới thấy')}</div>
-      <p class="desc muted">${list.length}/${d.items.length} playable · ${d.items.filter((x) => x.chart).length} của game đang trong chart · cập nhật ${dmy(d.updated)}. Nguồn: showcase công khai của ${d.sources.filter((s) => s.site).map((s) => `<a target="_blank" rel="noopener" href="${esc(s.site)}">${esc(s.key)}</a>`).join(', ')} và portfolio studio khác. Đây là playable studio làm cho khách hoặc bản demo, không phải toàn bộ playable đang chạy trên thị trường. Playable AppLovin/Unity cần công cụ trả phí.</p>
-      <div class="grid pl">${list.slice(0, L).map((x) => `<div class="card pl-card">
-        <div class="pl-thumb" data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}">${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : x.icon ? `<img loading="lazy" src="${esc(x.icon)}" alt="" class="pl-icon">` : '<div class="ad-text">▶</div>'}<span class="play">▶ Chơi thử</span></div>
-        <div class="b"><div class="gd">${esc(x.source)}${x.isNew ? ' · <span class="nw">mới</span>' : ''}</div><div class="gt">${esc(x.name)}</div>
-          ${x.chart ? `<a href="#" data-app="${esc(x.chart.key)}" class="gd up">#${x.chart.rank} · ${x.chart.charts} bảng</a>` : ''}
-          <div class="gd">${esc(x.type || '')} ${x.category ? '· ' + esc(x.category) : ''} · <a target="_blank" rel="noopener" href="${esc(x.url)}">↗</a></div>${(x.mech || []).map((k) => `<span class="tag">${esc(rp?.mechanics.find((m) => m.key === k)?.name || k)}</span>`).join('')}</div></div>`).join('')}</div>
+      <p class="desc">${list.length} playable từ trang công khai của các studio, cập nhật ${dmy(d.updated)}. Chưa gồm quảng cáo đang chạy trên AppLovin hay Unity vì nguồn đó trả phí.</p>
+      <div class="shots-g">${list.slice(0, L).map((x) => shot({ key: x.name, img: x.thumb || x.icon, title: x.name, line: `${x.source}${x.chart ? `, game đang ở #${x.chart.rank}` : ''}${x.isNew ? ', mới thấy' : ''}`, imAt: `data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}"`, play: 'Chơi thử', at: x.chart ? `data-app="${esc(x.chart.key)}"` : `data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}"` })).join('')}</div>
       ${moreBtn('pl', list.length, L)}`;
   }
   async function vVideos() {
@@ -691,9 +792,10 @@
     const d = await load('china.json');
     const C = S.cn;
     if (!d?.sources) return '<div class="note">Chưa có dữ liệu Trung Quốc.</div>';
-    const tabs = seg('cn.view', [['agg', 'Bảng tổng hợp'], ['new', 'Game mới'], ['puzzle', 'Puzzle'], ['boards', 'Bảng xếp hạng'], ['news', 'Tin ngành']], '');
+    const tabs = `<div class="fbar">${seg('cn.view', [['agg', 'Tổng hợp'], ['new', 'Game mới'], ['puzzle', 'Puzzle'], ['boards', 'Từng bảng'], ['news', 'Tin ngành']], 'Danh sách')}${C.view === 'news' ? '' : viewSeg()}</div>`;
     const kindOk = (src) => !C.kind || d.sources.find((s) => s.key === src)?.kind === C.kind;
-    const head = `<p class="desc muted">Mini game WeChat / Douyin · TapTap · App Store Trung Quốc · Tencent 应用宝 · Xiaomi. Tên, thể loại và tin đã dịch sang tiếng Việt (máy dịch). Cập nhật ${dmy(d.updated)}.${Object.entries(d.status || {}).filter(([, v]) => typeof v !== 'number').map(([k, v]) => ` <span class="down">${esc(CN_SRC_NAME[k])}: ${esc(v)}</span>`).join('')}</p>`;
+    const broken = Object.entries(d.status || {}).filter(([, v]) => typeof v !== 'number').map(([k]) => CN_SRC_NAME[k] || k);
+    const head = `<p class="desc">Tên game và tin do máy dịch. Cập nhật ${dmy(d.updated)}.${broken.length ? ` Hôm nay không lấy được: ${esc(broken.join(', '))}.` : ''}</p>`;
     const filt = `<div class="filters" style="margin-top:12px">
       ${seg('cn.kind', [['', 'Tất cả kênh'], ['app', 'App (store)'], ['mini', 'Mini game']], 'Kênh')}
       ${D.tagDefs?.cn ? sel('cn.ug', [['', 'Tất cả thể loại'], ...D.tagDefs.genres.filter((g) => Object.values(D.tagDefs.cn).includes(g.key)).map((g) => [g.key, g.name])], 'Thể loại (chung mọi tab)') : sel('cn.genre', [['', 'Tất cả thể loại'], ...d.genres.map((g) => [g.key, g.name])], 'Thể loại')}
@@ -714,18 +816,19 @@
       const bname = (k) => { const [s, bb] = k.split('/'); const so = d.sources.find((x) => x.key === s); const bo = so?.boards.find((x) => x.key === bb); return `${CN_SRC_NAME[s]} · ${bo?.name || bb}`; };
       const items = (d.boards[C.board] || []).filter(match);
       return tabs + head + filt + `<div class="filters">${sel('cn.board', keys.map((k) => [k, bname(k)]), 'Bảng')}</div>
-        <table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th>Thể loại</th><th class="num">Điểm</th><th>Ghi chú</th></tr></thead><tbody>
+        ${!S.full ? cnCards(items, items.length, (g) => `cnb|${C.board}|${g.rank}`, 'cnb') : `<table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th>Thể loại</th><th class="num">Điểm</th><th>Ghi chú</th></tr></thead><tbody>
         ${items.map((x) => { const dd = x.prev ? x.prev - x.rank : null; return `<tr><td class="num"><b>${x.rank}</b></td>
           <td class="num">${x.prev == null ? '<span class="pill nw">MỚI</span>' : dd > 0 ? `<span class="up">▲${dd}</span>` : dd < 0 ? `<span class="down">▼${-dd}</span>` : '–'}</td>
           <td><div class="tname">${icon(x.icon, 'sm')}<div><a target="_blank" rel="noopener" href="${esc(x.url)}">${esc(x.title)}</a>${vi(x.title, x.titleVi)}<div class="gd">${esc(x.dev || '')}</div></div></div></td>
           <td>${genreTags(x)}<div>${(x.tags || []).slice(0, 4).map((t, i) => `<span class="tag gray" title="${esc(t)}">${esc(x.tagsVi?.[i] || t)}</span>`).join('')}</div></td>
           <td class="num">${x.stats?.score ?? '–'}</td><td class="gd">${esc(x.taglineVi || x.tagline || (x.released ? 'Phát hành ' + x.released : ''))}<br>${links(x.title)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Không có.</td></tr>'}
-        </tbody></table>`;
+        </tbody></table>`}`;
     }
     let list = d.aggregate.filter((g) => match(g) && g.channels.some((c) => kindOk(c.src)));
     if (C.view === 'new') list = list.filter((g) => daysAgo(g.firstSeen, d.updated) <= 14 || g.channels.some((c) => /new|fresh/.test(c.board)));
     if (C.view === 'puzzle') list = list.filter((g) => g.genres.includes('puzzle') || g.puzzle);
-    const L = lim('cn', 100);
+    const L = lim('cn', S.full ? 100 : 47);
+    if (!S.full) return tabs + head + filt + `<p class="desc">${list.length} game, gộp cùng một game ở mọi nguồn. Game có mặt ở nhiều kênh thì lên cao.</p>${cnCards(list.slice(0, L), list.length, (g) => `cn|${g.key ?? g.title}`, 'cn')}`;
     return tabs + head + filt + `<p class="desc muted">Gộp cùng một game ở mọi nguồn. Điểm = cộng điểm của từng nguồn; mỗi nguồn lấy bảng tốt nhất, hạng 1 được 100, hạng cuối bảng gần 0. Game có mặt ở nhiều kênh sẽ lên cao. Bảng "đặt trước" không tính. ${list.length} game.</p>
       <table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th class="num">Điểm</th><th>Có mặt ở</th><th>Thể loại</th><th>Phát hành</th></tr></thead><tbody>
       ${list.slice(0, L).map((g) => { const dd = g.prev ? g.prev - g.rank : null; return `<tr><td class="num"><b>${g.rank}</b></td>
@@ -753,23 +856,22 @@
     const where = {};
     for (const x of boards) for (const [n, id] of d.boards[x.key].ids.entries()) (where[id] ||= []).push(`${x.name} #${n + 1}`);
     const b = q ? { ids: Object.keys(d.games).filter((id) => `${d.games[id].name} ${d.games[id].dev} ${d.games[id].pub}`.toLowerCase().includes(q)) } : d.boards[T.list] || { ids: [] };
-    let rows = b.ids.map((id, n) => ({ id, rank: n + 1, prev: q ? undefined : b.prev?.[id], g: d.games[id] || {} }));
+    let rows_ = b.ids.map((id, n) => ({ id, rank: n + 1, prev: q ? undefined : b.prev?.[id], g: d.games[id] || {} }));
     const tagCount = {};
-    for (const r of rows) for (const t of r.g.tags || []) tagCount[t] = (tagCount[t] || 0) + 1;
-    if (T.tag) rows = rows.filter((r) => (r.g.tags || []).includes(T.tag));
+    for (const r of rows_) for (const t of r.g.tags || []) tagCount[t] = (tagCount[t] || 0) + 1;
+    if (T.tag) rows_ = rows_.filter((r) => (r.g.tags || []).includes(T.tag));
     const sg = D.cache['tags.json']?.steam;
-    if (sg && T.ug) rows = rows.filter((r) => sg[r.id] === T.ug);
-    if (T.fresh) rows = rows.filter((r) => /^\d{4}-/.test(r.g.rel || '') && daysAgo(r.g.rel, d.updated) <= (d.freshDays || 30));
+    if (sg && T.ug) rows_ = rows_.filter((r) => sg[r.id] === T.ug);
+    if (T.fresh) rows_ = rows_.filter((r) => /^\d{4}-/.test(r.g.rel || '') && daysAgo(r.g.rel, d.updated) <= (d.freshDays || 30));
     const desc = { topsellers: `Top bán chạy trong tuần trên Steam (doanh thu, cửa hàng Mỹ), như Steam Charts nhưng chỉ tính game. Tuần bắt đầu ${dmy(b.week)}.`, mostplayed: 'Số người chơi cùng lúc cao nhất hôm qua.', trending: 'Game mới ra được nhiều người quan tâm.', upcoming: 'Game sắp ra mắt được thêm vào danh sách mong muốn nhiều.' }[T.list] || '';
-    return `<p class="desc muted">Game trên Steam toàn cầu (cửa hàng Mỹ). Dữ liệu lấy qua API Steam; trang store.steampowered.com có thể cần VPN ở Việt Nam. Cập nhật ${dmy(d.updated)}.</p>
-      <div class="filters">${groups.length > 1 ? `<div class="field"><span>Nhóm</span><div class="seg">${groups.map((g) => `<button data-k="steam.list" data-v="${esc(boards.find((x) => (x.group || 'Chung') === g).key)}" class="${g === grp ? 'on' : ''}">${esc(g)}</button>`).join('')}</div></div>` : ''}
+    return `      <div class="filters">${viewSeg()}${groups.length > 1 ? `<div class="field"><span>Nhóm</span><div class="seg">${groups.map((g) => `<button data-k="steam.list" data-v="${esc(boards.find((x) => (x.group || 'Chung') === g).key)}" class="${g === grp ? 'on' : ''}">${esc(g)}</button>`).join('')}</div></div>` : ''}
         ${sel('steam.list', boards.filter((x) => (x.group || 'Chung') === grp).map((x) => [x.key, x.name]), 'Bảng')}</div>
       <div class="filters">${sg ? sel('steam.ug', [['', 'Mọi thể loại'], ...D.tagDefs.genres.filter((g) => Object.values(sg).includes(g.key)).map((g) => [g.key, g.name])], 'Thể loại (chung mọi tab)') : ''}${sel('steam.tag', [['', 'Mọi tag'], ...Object.entries(tagCount).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, `${t} (${n})`])], 'Tag')}
         ${search('steam.q', 'Tên game, studio…')} ${chk('steam.fresh', `Chỉ game mới ra (${d.freshDays || 30} ngày)`)}</div>
-      <p class="desc muted">${q ? `Tìm "${esc(T.q)}" trong cả ${boards.length} bảng (${Object.keys(d.games).length} game đang theo dõi): ${rows.length} kết quả.` : `${esc(desc)} ${rows.length}/${b.ids.length} game.`}
+      <p class="desc muted">${q ? `Tìm "${esc(T.q)}" trong cả ${boards.length} bảng (${Object.keys(d.games).length} game đang theo dõi): ${rows_.length} kết quả.` : `${esc(desc)} ${rows_.length}/${b.ids.length} game.`}
         ${q ? ` Không thấy game bạn cần? Web chỉ lưu game đang nằm trong ${boards.length} bảng trên: <a target="_blank" rel="noopener" href="https://store.steampowered.com/search/?term=${encodeURIComponent(T.q)}">tìm "${esc(T.q)}" trực tiếp trên Steam</a> hoặc <a target="_blank" rel="noopener" href="https://steamdb.info/search/?a=app&q=${encodeURIComponent(T.q)}">SteamDB</a>.` : ''}</p>
-      <table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th>Tag</th><th class="num">Đánh giá</th><th>Phát hành</th><th class="num">Giá</th>${b.peak ? '<th class="num">Đỉnh người chơi</th>' : ''}<th></th></tr></thead><tbody>
-      ${rows.map((r) => { const g = r.g; const dd = r.prev ? r.prev - r.rank : null; return `<tr>
+      ${!S.full ? (rows_.length ? steamCards(rows_, rows_.length) : '<div class="empty">Không có.</div>') : `<table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th>Tag</th><th class="num">Đánh giá</th><th>Phát hành</th><th class="num">Giá</th>${b.peak ? '<th class="num">Đỉnh người chơi</th>' : ''}<th></th></tr></thead><tbody>
+      ${rows_.map((r) => { const g = r.g; const dd = r.prev ? r.prev - r.rank : null; return `<tr>
         <td class="num"><b>${r.rank}</b></td><td class="num">${r.prev === undefined ? '' : r.prev == null ? '<span class="pill nw">MỚI</span>' : dd > 0 ? `<span class="up">▲${dd}</span>` : dd < 0 ? `<span class="down">▼${-dd}</span>` : '–'}</td>
         <td><div class="tname"><img loading="lazy" src="${esc(g.img)}" style="width:110px;border-radius:5px" alt="" onerror="this.style.visibility='hidden'"><div><a target="_blank" rel="noopener" href="https://store.steampowered.com/app/${r.id}/">${esc(g.name || r.id)}</a><div class="gd">${esc(g.dev || '')}${g.pub && g.pub !== g.dev ? ' · ' + esc(g.pub) : ''}</div></div></div></td>
         <td>${(g.tags || []).slice(0, 4).map((t) => `<span class="tag gray">${esc(t)}</span>`).join('')}</td>
@@ -777,8 +879,15 @@
         <td class="gd">${esc(g.rel || '')}</td><td class="num">${esc(g.price || '')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}</td>
         ${b.peak ? `<td class="num">${fmt(b.peak[r.id])}</td>` : ''}
         <td class="gd">${q && where[r.id] ? `${esc(where[r.id].join(', '))}<br>` : ''}${b.weeks ? `${b.weeks[r.id]} tuần trên bảng${b.prev?.[r.id] ? ` · tuần trước #${b.prev[r.id]}` : ''}<br>` : ''}${g.trailer ? `<a href="#" data-mp4="${esc(g.trailer)}">▶ Trailer</a> · ` : ''}<a target="_blank" rel="noopener" href="https://steamdb.info/app/${r.id}/">SteamDB</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((g.name || '') + ' gameplay')}">YouTube</a> · <a target="_blank" rel="noopener" href="https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}">Bilibili</a></td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">Không có.</td></tr>'}
-      </tbody></table>`;
+      </tbody></table>`}`;
   }
+
+  DT.news = async (link) => {
+    const d = await load('news.json'), g = (Array.isArray(d.aiDigest) ? d.aiDigest : []).find((x) => x.link === link), x = d.items.find((q) => q.link === link) || g; if (!x) return null;
+    return { key: x.source, title: x.title, sub: `${x.source}, ${dmy(x.date)}`, acts: ext(link, 'Đọc bài gốc', 'primary'),
+      body: `${g?.summary ? `<p class="lead">${esc(g.summary)}</p>` : ''}${g?.why ? `<h3>Vì sao nên đọc</h3><p>${esc(g.why)}</p>` : ''}${x.desc ? `<h3>Mở đầu bài viết</h3><p>${esc(x.desc)}</p>` : ''}${x.tags?.length ? `<div class="chips">${x.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${x.games?.length ? `<h3>Game được nhắc tới</h3>${rows(x.games.map((q) => rowItem({ at: `data-app="${esc(q.key)}"`, img: D.apps[q.key]?.i, t: q.title, v: `#${q.rank}` })))}` : ''}` };
+  };
 
   /* ================= Tab: Tin ngành ================= */
   async function vNews() {
@@ -796,16 +905,16 @@
     const L = lim('news', 20);
     const ago = (d) => { const n = daysAgo(d, D.meta.latest || data.updated); return n <= 0 ? 'hôm nay' : n === 1 ? 'hôm qua' : `${n} ngày trước`; };
     const dg = Array.isArray(data.aiDigest) ? data.aiDigest : [];
+    const TAG_HUE = [214, 32, 150, 304, 72, 8, 194, 262];
+    const lead = N.tag || N.src || q ? [] : dg.length ? dg : list.slice(0, 5);
+    const shown = new Set(lead.map((x) => x.link)), rest = list.filter((x) => !shown.has(x.link));
     return `${old ? '<div class="note">Bộ lọc tin mới chạy từ lần cập nhật dữ liệu tiếp theo. Danh sách bên dưới vẫn là tin cũ chưa lọc.</div>' : ''}
-      ${dg.length ? `<section class="section"><h2>Nên đọc</h2><ul class="linklist card">${dg.map((x) => `<li><a target="_blank" rel="noopener" href="${esc(x.link)}"><b>${esc(x.title)}</b></a><div>${esc(x.summary || '')}</div><div class="gd">${esc(x.source)}${x.why ? `. ${esc(x.why)}` : ''}</div></li>`).join('')}</ul></section>` : ''}
+      ${lead.length ? `<section class="section">${tiles(lead.map((x, i) => tile({ hue: TAG_HUE[i % TAG_HUE.length], size: i < 2 ? 'wide read' : 'mid read', label: x.source, title: x.title, line: x.summary || '', at: `data-dt="news|${esc(x.link)}"` })))}</section>` : ''}
       <section class="section"><h2>Các tin khác</h2>
-      <div class="chips" style="margin:8px 0"><button class="chip ${!N.tag ? 'on' : ''}" data-k="news.tag" data-v="">Tất cả <b>${data.items.length}</b></button>${tags.map((t) => `<button class="chip ${N.tag === t ? 'on' : ''}" data-k="news.tag" data-v="${esc(t)}">${esc(t)} <b>${count[t]}</b></button>`).join('')}</div>
-      ${fbar([search('news.q', 'Từ khoá…'), seg('news.days', [[7, '7 ngày'], [14, '14 ngày'], [30, '30 ngày'], [60, '60 ngày']], 'Trong')], [sel('news.src', [['', 'Tất cả nguồn'], ...srcs.map((s) => [s, s])], 'Nguồn')], N.src ? 1 : 0)}
-      <p class="desc muted">${old ? `${list.length} tin` : `Giữ ${data.items.length} trên ${data.read} tin đã đọc, bỏ những tin không liên quan`}. Cập nhật ${dmy(data.updated)}.</p>
-      <div class="news-list">${list.slice(0, L).map((x) => `<article class="card news-item"><div class="gd">${esc(x.source)}, ${ago(x.date)}</div>
-        <a class="t" target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a>${x.desc ? `<div class="gd clamp">${esc(x.desc)}</div>` : ''}
-        ${x.games?.length || x.tags?.length ? `<div class="row">${(x.tags || []).map((t) => `<span class="tag gray">${esc(t)}</span>`).join('')}${(x.games || []).map((g) => `<a href="#" class="chip" data-app="${esc(g.key)}">${esc(g.title)} <b>#${g.rank}</b></a>`).join('')}</div>` : ''}</article>`).join('') || '<div class="empty">Không có tin nào khớp bộ lọc.</div>'}</div>
-      ${moreBtn('news', list.length, L)}</section>`;
+      ${fbar([search('news.q', 'Từ khoá…'), seg('news.days', [[7, '7 ngày'], [14, '14 ngày'], [30, '30 ngày'], [60, '60 ngày']], 'Trong'), sel('news.tag', [['', `Mọi chủ đề (${data.items.length})`], ...tags.map((t) => [t, `${t} (${count[t]})`])], 'Chủ đề')], [sel('news.src', [['', 'Tất cả nguồn'], ...srcs.map((x) => [x, x])], 'Nguồn')], N.src ? 1 : 0)}
+      <p class="desc">${old ? `${list.length} tin` : `Giữ ${data.items.length} trên ${data.read} tin đã đọc, bỏ những tin không liên quan`}. Cập nhật ${dmy(data.updated)}.</p>
+      ${rest.length ? rows(rest.slice(0, L).map((x) => rowItem({ at: `data-dt="news|${esc(x.link)}"`, t: x.title, s: `${x.source}, ${ago(x.date)}` }))) : '<div class="empty">Không có tin nào khớp bộ lọc.</div>'}
+      ${moreBtn('news', rest.length, L)}</section>`;
   }
 
   /* ================= Tiện ích dùng chung cho các tab mới ================= */
@@ -848,9 +957,9 @@
     const repoOn = (D.cache['config-watchlist.json'] || []).some((w) => w.key === k);
     const st = k.slice(0, k.indexOf(':')), id = k.slice(k.indexOf(':') + 1);
     const issue = D.meta.repo ? `https://github.com/${D.meta.repo}/issues/new?title=${encodeURIComponent(`[${repoOn ? 'unwatch' : 'watch'}] ${st}:${id}${repoOn ? '' : ' | ' + (title || id)}`)}&body=${encodeURIComponent('Tạo tự động từ Chart Tracker. Bấm "Submit new issue" để ' + (repoOn ? 'bỏ theo dõi' : 'theo dõi (nhận cảnh báo hằng ngày)') + ' game này.')}` : null;
-    return `<button class="btn" data-watch="${esc(k)}">${on ? '★ Đang theo dõi' : '☆ Theo dõi game'}</button>${issue && on && !repoOn ? `<a class="btn" target="_blank" rel="noopener" href="${issue}" title="Lưu vào repo để nhận cảnh báo Telegram/email">🔔 Nhận cảnh báo</a>` : ''}`;
+    return `<button class="btn" data-watch="${esc(k)}">${on ? 'Bỏ theo dõi game' : 'Theo dõi game'}</button>${issue && on && !repoOn ? `<a class="btn" target="_blank" rel="noopener" href="${issue}" title="Lưu vào repo để nhận cảnh báo Telegram/email">Nhận cảnh báo</a>` : ''}`;
   }
-  const compareBtn = (k) => `<button class="btn" data-cmp="${esc(k)}">${(S.compare || []).includes(k) ? '⇄ Bỏ so sánh' : '⇄ So sánh'}</button>`;
+  const compareBtn = (k) => `<button class="btn" data-cmp="${esc(k)}">${(S.compare || []).includes(k) ? 'Bỏ so sánh' : 'So sánh'}</button>`;
   const lineSmall = (vals, dates, { invert = false, h = 140 } = {}) => lineChart([{ name: '', vals }], dates, { h, invert });
 
   /* ================= Hồ sơ cá nhân hoá đề xuất ================= */
@@ -866,7 +975,7 @@
     await load('reports/latest.json');
     const cur = prof();
     PF = Object.fromEntries(PF_KEYS.map((k) => [k, structuredClone(k === 'pins' ? (S.rep.pinsTouched ? S.rep.pins : cur.pins) : cur[k])]));
-    $('#modal').hidden = false; renderSettings();
+    renderSettings(); $('#modal').hidden = false;
   }
   function renderSettings() {
     const mechs = (D.cache['reports/latest.json']?.mechanics || []).slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -874,12 +983,12 @@
     const chips = (f, hint) => `<div class="chips" style="margin:4px 0 10px"><span class="lbl">${hint}</span>${mechs.map((m) => `<button class="chip ${PF[f].includes(m.key) ? 'on' : ''}" data-pfchip="${f}:${esc(m.key)}" title="Khả thi ${m.feasibility} · độ khó ${m.build}/5">${esc(m.name)}</button>`).join('')}</div>`;
     const segP = (f, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${PF[f] === v ? 'on' : ''}" data-pfset="${f}" data-pfv='${JSON.stringify(v)}'>${esc(l)}</button>`).join('')}</div>`;
     const local = hasLocalProf();
-    $('#modal-body').innerHTML = `<h2 style="margin:0 0 4px">⚙ Hồ sơ của bạn</h2>
+    $('#modal-body').innerHTML = `<header class="dh" style="--h:262" data-cool><div><h2>Hồ sơ của bạn</h2></div></header><div class="db">
       <p class="gd" style="margin:0 0 12px">Hồ sơ quyết định game nào được coi là "đúng hồ sơ" ở mọi trang, bản tin sáng chọn game và cơ chế nào, và AI viết concept cho ai.${local ? ' <b class="nw">Trình duyệt này đang dùng hồ sơ riêng chưa lưu vào repo.</b>' : ''}</p>
       <label class="field"><span>Mô tả về bạn (AI đọc đoạn này)</span><textarea rows="3" data-pftext="description">${esc(PF.description)}</textarea></label>
-      <div class="field"><span>📌 Cơ chế đang ghim (luôn có mục riêng trong bản tin, concept 1 xoay quanh nó)</span></div>${chips('pins', '')}
-      <div class="field"><span>👍 Cơ chế thích (được ưu tiên khi chọn game nên chơi thử)</span></div>${chips('likes', '')}
-      <div class="field"><span>🚫 Cơ chế không muốn làm (loại khỏi "đúng hồ sơ")</span></div>${chips('hides', '')}
+      <div class="field"><span>Cơ chế đang ghim (luôn có mục riêng trong bản tin, concept 1 xoay quanh nó)</span></div>${chips('pins', '')}
+      <div class="field"><span>Cơ chế thích (được ưu tiên khi chọn game nên chơi thử)</span></div>${chips('likes', '')}
+      <div class="field"><span>Cơ chế không muốn làm (loại khỏi "đúng hồ sơ")</span></div>${chips('hides', '')}
       <div class="filters">
         <div class="field"><span>Khả năng art</span>${segP('art', [['low', 'Ít / tự làm'], ['mid', 'Trung bình'], ['high', 'Tốt / có artist']])}</div>
         <div class="field"><span>3D</span>${segP('threeD', [[false, 'Chỉ 2D'], [true, 'Làm được 3D']])}</div>
@@ -890,10 +999,10 @@
       <label class="field"><span>NPH muốn loại thêm (mỗi dòng một tên; NPH lớn như Playrix, King, Supercell… đã loại sẵn)</span><textarea rows="2" data-pftext="excludeDevs">${esc(PF.excludeDevs.join('\n'))}</textarea></label>
       <div class="note" style="margin:10px 0">Với cài đặt này, <b>${ok.length}/${mechs.length}</b> cơ chế được coi là làm được: ${ok.map((m) => esc(m.name.split(' (')[0])).join(', ') || '<i>không có</i>'}.</div>
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <button class="btn" style="background:var(--accent);color:#fff" data-act="pf-save-repo">💾 Lưu vào repo (áp dụng cho bản tin, Telegram, AI)</button>
+        <button class="btn primary" data-act="pf-save-repo">Lưu vào repo (áp dụng cho bản tin, Telegram, AI)</button>
         <button class="btn" data-act="pf-save-local">Chỉ áp dụng trên trình duyệt này</button>
         ${local ? '<button class="btn" data-act="pf-reset">Bỏ hồ sơ riêng, dùng theo repo</button>' : ''}</div>
-      <p class="gd" style="margin-top:8px">"Lưu vào repo" mở một issue GitHub đã điền sẵn: bạn chỉ cần bấm <b>Submit new issue</b>. Workflow sẽ ghi vào <code>config/profile.json</code> và tự đóng issue; bản tin dùng hồ sơ mới từ lần crawl tiếp theo. Web áp dụng ngay trên trình duyệt này.</p>`;
+      <p class="gd" style="margin-top:8px">"Lưu vào repo" mở một issue GitHub đã điền sẵn: bạn chỉ cần bấm <b>Submit new issue</b>. Workflow sẽ ghi vào <code>config/profile.json</code> và tự đóng issue; bản tin dùng hồ sơ mới từ lần crawl tiếp theo. Web áp dụng ngay trên trình duyệt này.</p></div>`;
   }
   function applyLocal() {
     const { pins, ...rest } = PF;
@@ -950,12 +1059,6 @@
   const LANE = { green: 'Còn cửa', yellow: 'Nóng nhưng đông', red: 'Nên tránh' };
   const laneTag = (k) => (LANE[k] ? `<span class="lane-tag ${k}">${LANE[k]}</span>` : '');
   const gameLink = (x) => (x.key ? (D.apps[x.key] ? `data-app="${esc(x.key)}"` : `data-ng="${esc(x.key)}"`) : x.mechKey ? `data-mech="${esc(x.mechKey)}"` : '');
-  function changesBlock(r) {
-    const L = r.changes;
-    return `<section class="block"><h2>Hôm nay có gì thay đổi</h2>${L.length ? `<ul class="changes">${L.map((c) => { const at = gameLink(c); const ic = c.key && (D.apps[c.key]?.i || c.icon); return `<li>
-        <span class="kind">${esc(KIND[c.kind] || 'Khác')}</span><div>${ic ? icon(ic, 'sm') : ''}<p>${at ? `<a href="#" ${at}>${esc(c.title)}</a>` : c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : `<b>${esc(c.title)}</b>`} ${esc(c.text)}${c.mech ? ` <span class="gd">${esc(c.mech)}</span>` : ''}</p></div></li>`; }).join('')}</ul>`
-      : '<div class="note">Hôm nay không có thay đổi nào đáng kể. Bạn có thể bỏ qua phần này.</div>'}</section>`;
-  }
   // Hướng của tuần (crawler/insight.js): đọc mô tả, ảnh và đánh giá của 3 game rồi mới đề xuất
   function directionCard(d, week) {
     const c = d.concept, e = d.experiment;
@@ -969,7 +1072,7 @@
       ${R.quote ? `<blockquote>${esc(R.quote)}</blockquote>` : ''}
       ${g.url ? `<a class="gd" href="${esc(g.url)}" target="_blank" rel="noopener">Mở trên store</a>` : ''}</article>`; };
     const row = (k, v) => (v ? `<div><b>${k}</b><p>${esc(v)}</p></div>` : '');
-    return `<article class="direction"><header><div><span class="gd">${esc(d.group)}</span><h3><a href="#/mechs" data-mech="${esc(d.mech)}">${esc(d.name)}</a> ${laneTag(d.lane)}</h3><p>${esc(d.hook || '')}</p></div></header>
+    return `<article class="direction"><div class="row">${laneTag(d.lane)}<button class="btn" data-mech="${esc(d.mech)}">Chi tiết cơ chế</button></div>
       <ul class="facts">${(d.facts || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
       <div class="refs">${d.refs.map(ref).join('')}</div>
       ${d.gap || d.common || c ? `<div class="verdict">${row('Điểm chung', d.common)}${row('Khoảng trống', d.gap)}${row('Lý do không nên làm', d.against)}</div>
@@ -982,15 +1085,57 @@
     if (!sc) return '';
     const seg3 = (h, t) => { if (!h?.n) return `<div class="card"><h3>${t}</h3><p class="gd">Chưa có gợi ý nào đủ ngày để chấm.</p></div>`; const p = (n) => Math.round((100 * n) / h.n); return `<div class="card"><h3>${t}</h3>
       <div class="stack" role="img" aria-label="${h.up} tăng tiếp, ${h.slow} chậm lại, ${h.down} đuối">${[['up', h.up], ['slow', h.slow], ['down', h.down]].filter(([, n]) => n).map(([k, n]) => `<i class="${k}" style="flex:${n}"></i>`).join('')}</div>
-      <div class="legend"><span><i class="dot" style="background:var(--up)"></i>${h.up} tăng tiếp</span><span><i class="dot" style="background:var(--warn)"></i>${h.slow} chậm lại</span><span><i class="dot" style="background:var(--down)"></i>${h.down} đuối</span></div>
+      <div class="legend"><span><i class="dot" style="background:var(--s3)"></i>${h.up} tăng tiếp</span><span><i class="dot" style="background:var(--s4)"></i>${h.slow} chậm lại</span><span><i class="dot" style="background:var(--s2)"></i>${h.down} đuối</span></div>
       <p>${p(h.up)}% tăng tiếp${h.base != null ? `, mức chung của game mới là ${h.base}%. ${p(h.up) >= h.base + 10 ? 'Gợi ý đang tốt hơn chọn ngẫu nhiên.' : p(h.up) <= h.base - 10 ? 'Gợi ý đang kém hơn chọn ngẫu nhiên.' : 'Gợi ý chưa tốt hơn chọn ngẫu nhiên.'}` : '.'}</p></div>`; };
     const V = { up: ['up', 'tăng tiếp'], slow: ['warn', 'chậm lại'], down: ['down', 'đuối'] };
     const cell = (v, x) => (V[v] ? `<td><span class="${V[v][0]}">${V[v][1]}</span>${x != null ? ` <span class="gd">×${String(x).replace('.', ',')}</span>` : ''}</td>` : '<td class="gd">chưa đủ dữ liệu</td>');
     const done = (sc.items || []).filter((x) => x.v7 || x.v14);
-    return `<section class="block"><h2>Gợi ý trước đây có đúng không</h2><div class="dash2">${seg3(sc.h7, 'Sau 7 ngày')}${seg3(sc.h14, 'Sau 14 ngày')}</div>
+    return `<section class="block"><div class="dash2">${seg3(sc.h7, 'Sau 7 ngày')}${seg3(sc.h14, 'Sau 14 ngày')}</div>
       ${done.length ? `<details class="fold"><summary>Xem từng game đã gợi ý (${done.length})</summary><div class="tscroll"><table><thead><tr><th>Ngày</th><th>Game</th><th>Sau 7 ngày</th><th>Sau 14 ngày</th></tr></thead><tbody>${done.map((x) => `<tr><td data-v="${esc(x.date)}">${dmy(x.date)}</td><td><a href="#" ${gameLink(x)}>${esc(x.title)}</a></td>${cell(x.v7, x.r7)}${cell(x.v14, x.r14)}</tr>`).join('')}</tbody></table></div></details>` : ''}
       <p class="gd">So tốc độ tăng của game sau khi được gợi ý với tốc độ lúc gợi ý. Chỉ tính game có đủ số liệu cùng một nước.</p></section>`;
   }
+  const soft = (s) => String(s ?? '').replace(/ · /g, ', ');
+  const cap = (s) => { const t = soft(s); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const firstSentence = (s) => soft(s).split(/;|\. |, tuần trước/)[0].replace(/\.$/, '').replace(/ \([^)]*\)/g, '');
+  const pageUrl = (x) => (x.url ? `data-url="${esc(x.url)}"` : '');
+  // Game bứt phá mạnh nhất: tăng nhiều lần nhất về hạng trong khoảng 2 tuần, hiện đang top 20
+  function breakout(h) {
+    const n = h.dates.length - 1; if (n < 2) return null;
+    const from = Math.max(0, n - 13); let best = null;
+    for (const ck of orderedCharts(h)) {
+      if (!ck.endsWith('.free') || !hasDay(h, ck, from)) continue;
+      for (const [k, arr] of Object.entries(h.charts[ck])) {
+        const now = arr[n], a = D.apps[k]; if (!now || now > 20 || !a || a.ng || !isFit(k)) continue;
+        const w = arr.slice(from, n + 1), prev = w.find(Boolean);
+        if (!w[0] && w.filter(Boolean).length < 4) continue; // mới vào vài ngày: chưa đủ để vẽ đường
+        const s = Math.log(prev / now); if (prev - now >= 10 && (!best || s > best.s)) best = { s, k, ck, a, now, prev, w, dates: h.dates.slice(from, n + 1) };
+      }
+    }
+    return best;
+  }
+  function rankLine(w, dates) {
+    const v = w.map((x, i) => [i, x]).filter(([, x]) => x); const hi = Math.log(Math.max(...v.map(([, x]) => x))), lo = Math.log(Math.min(...v.map(([, x]) => x)));
+    const X = (i) => 6 + (i / (w.length - 1)) * 388, Y = (r) => 14 + ((Math.log(r) - lo) / (hi - lo || 1)) * 84;
+    const a = v[0], b = v.at(-1);
+    return `<svg class="rankline" viewBox="0 0 400 132" role="img" aria-label="Hạng từ ${a[1]} lên ${b[1]}"><polyline points="${v.map(([i, r]) => `${X(i).toFixed(1)},${Y(r).toFixed(1)}`).join(' ')}"/><circle cx="${X(b[0])}" cy="${Y(b[1])}" r="7"/><text x="${X(a[0])}" y="128">${dm(dates[a[0]])}</text><text x="394" y="128" text-anchor="end">${dm(dates[b[0]])}</text></svg>`;
+  }
+  DT.daily = async (k) => {
+    const B = (await load(`reports/${S.rep.day || D.cache['reports/index.json'].dates[0]}.json`))?.brief; const g = B?.daily.find((x) => x.key === k); if (!g) return null;
+    const P = played();
+    return { key: g.key, img: g.icon, title: g.title, sub: [g.dev, g.storeName, g.genre?.split(' /')[0]].filter(Boolean).join(', '),
+      acts: `${ext(g.url, 'Mở trên store', 'primary')}<button class="btn" ${gameLink(g)}>Số liệu của game</button>
+        <button class="btn" data-idea="${esc(JSON.stringify({ title: `Ghi chú: ${g.title}`, notes: `${g.label} – ${g.reason}\nCâu hỏi: ${g.focus}\n\nGhi chú của bạn: `, source: 'Chơi thử ' + B.date }))}">Ghi chú</button>
+        <label class="chk"><input type="checkbox" data-played="${esc(g.key)}" ${P[g.key] ? 'checked' : ''}> Đã chơi</label>`,
+      body: `<h3>Vì sao chọn game này</h3><p>${esc(cap(g.reason))}.</p>${g.pain ? `<p class="down">${esc(cap(g.pain))}</p>` : ''}${g.about ? `<h3>Game nói gì về mình</h3><p>${esc(g.about)}</p>` : ''}
+        <h3>Khi chơi, để ý</h3>${g.look?.length ? `<ul class="summary">${g.look.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : `<p>${esc(g.focus)}</p>`}` };
+  };
+  const curReport = () => load(`reports/${S.rep.day || D.cache['reports/index.json'].dates[0]}.json`);
+  DT.dir = async (i) => { const r = await curReport(); const d = r?.focus?.directions?.[+i]; return d && { key: d.mech, hue: LANE_HUE[d.lane] ?? 262, title: d.name, sub: d.hook, body: directionCard(d, r.focus.week) }; };
+  DT.score = async () => ({ title: 'Gợi ý trước đây có đúng không', hue: 262, body: scoreBlock((await curReport())?.scorecard) });
+  DT.brief = async () => { const r = await curReport(); return { title: 'Bản tin kiểu cũ', sub: dmy(r?.date), hue: 48, body: briefCard(r?.brief) }; };
+  const mechTile = (m, lane, size = 'small') => tile({ hue: LANE_HUE[lane] ?? 262, size, title: m.name.split(/ [(/]/)[0], line: m.newGames ? `${m.hotNewGames}/${m.newGames} game mới tăng mạnh, ${m.cloneDevs} studio` : `${m.top100} game trong top 100`, icons: iconsOf((m.topGames || []).map((g) => g.key)), at: `data-mech="${esc(m.key)}"` });
+  const laneOf = (r, m) => (m.lane !== undefined ? m.lane : ['green', 'yellow', 'red'].find((k) => r.brief?.lanes?.[k]?.some((x) => x.key === m.key)) || null);
+
   async function vHome() {
     const ix = await load('reports/index.json');
     if (!ix?.dates?.length) return '<div class="note">Chưa có báo cáo. Báo cáo được tạo sau mỗi lần cập nhật dữ liệu.</div>';
@@ -1000,50 +1145,55 @@
     if (!r) return '<div class="empty">Không tải được báo cáo.</div>';
     const [h, news, health] = [await hist(S.cc), await load('news.json'), await load('health.json')];
     await load('config-watchlist.json');
-    const B = r.brief;
+    const B = r.brief, P = played(), out = [];
     const bad = (health?.items || []).filter((x) => ['error', 'partial'].includes(srcState(x)));
-    const head = `<div class="statusline"><span>Dữ liệu ngày <b>${dmy(r.chartDate || r.date)}</b></span>
-      <a href="#/health" class="${bad.length ? 'warn' : ''}">${bad.length ? `${bad.length} nguồn lỗi hoặc lấy thiếu` : 'Các nguồn đang bật đều chạy tốt'}</a>
-      <span class="sp"></span>${sel('rep.day', [['', `Mới nhất (${dmy(ix.dates[0])})`], ...ix.dates.slice(1).map((d) => [d, dmy(d)])], 'Xem ngày')}</div>`;
-    if (!r.changes) return `${head}${latest ? '<div class="note">Báo cáo kiểu mới (thay đổi trong ngày, hướng của tuần, chấm gợi ý cũ) sẽ có từ lần cập nhật dữ liệu tiếp theo.</div>' : ''}${B?.daily?.length ? dailyCard(B) : ''}${briefCard(B)}`;
-    const wrows = []; if (latest) for (const k of watchKeys().slice(0, 6)) wrows.push({ k, a: await appOrNg(k), b: bestRanks(h, k) });
-    const picks = latest ? (Array.isArray(news?.aiDigest) && news.aiDigest.length ? news.aiDigest : news?.items || []).slice(0, 5) : [];
-    const F = r.focus;
-    return `${head}${changesBlock(r)}
-      ${B?.daily?.length ? dailyCard(B) : ''}
-      ${F?.directions?.length ? `<section class="block"><h2>Hướng nên thử tuần này <span class="gd">từ ${dmy(F.week)}, đổi mỗi tuần</span></h2>${F.directions.map((d) => directionCard(d, F.week)).join('')}</section>` : ''}
-      ${scoreBlock(r.scorecard)}
-      ${wrows.length || picks.length ? `<div class="cols">
-        ${picks.length ? `<section class="block"><h2>Tin chọn lọc <a href="#/news">Tất cả tin</a></h2><ul class="linklist">${picks.map((x) => `<li><a target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a><div class="gd">${esc(x.why || x.source)}</div></li>`).join('')}</ul></section>` : ''}
-        ${wrows.length ? `<section class="block"><h2>Đang theo dõi <a href="#/watch">Xem tất cả</a></h2><div class="card" style="padding:4px 6px">${wrows.map(({ k, a, b }) => `<div class="gr" data-app="${esc(k)}">${icon(a.i, 'sm')}<span style="flex:1">${esc(a.t)}</span>${spark(b.series.slice(-14), { w: 80 })}<b>${b.now ? '#' + b.now : '–'}</b></div>`).join('')}</div></section>` : ''}</div>` : ''}`;
+    const cname = ccName(S.cc);
+
+    // hàng đầu: bứt phá, game chơi thử đầu tiên, bảng Puzzle
+    const b = latest ? breakout(h) : null;
+    if (b) { const [st, cat] = b.ck.split('.'); const cn = D.meta.categories.find((c) => c.key === cat)?.name || cat;
+      out.push(tile({ key: b.k, img: b.a.i, size: 'xl', label: 'Bứt phá trong 2 tuần', title: `${shortName(b.a.t)} từ #${b.prev} lên #${b.now} bảng ${cn} ${cname}`, body: rankLine(b.w, b.dates), at: `data-app="${esc(b.k)}"` })); }
+    const play = (g, size) => tile({ key: g.key, img: g.icon, size, label: P[g.key] ? 'Đã chơi' : g.slot === 'cross' ? 'Chơi thử, game lai' : g.slot === 'leader' ? 'Chơi thử, game dẫn đầu' : 'Chơi thử hôm nay', title: shortName(g.title), line: cap(String(g.reason).split(' · ')[0]), at: `data-dt="daily|${esc(g.key)}"`, done: P[g.key] });
+    const daily = B?.daily || [];
+    if (daily[0]) out.push(play(daily[0], 'tall'));
+    if (latest && h.dates.length) {
+      const ck = ['gplay.puzzle.free', 'ios.puzzle.free', 'gplay.all.free'].find((c) => h.charts[c]); const { i, j } = idx(h, 1);
+      const top = ck ? entries(h, ck, i, j).filter((e) => e.now).sort((x, y) => x.now - y.now).slice(0, 7) : [];
+      out.push(listTile(`Puzzle ${cname}`, top.map((e) => rowItem({ at: `data-app="${esc(e.k)}"`, n: e.now, img: D.apps[e.k]?.i, t: shortName(D.apps[e.k]?.t), v: move(e.delta, e.isNew) })), { at: `data-url="#/chart"` }));
+    }
+    daily.slice(1).forEach((g) => out.push(play(g, 'mid')));
+
+    // thay đổi trong ngày
+    const seen = new Set([b?.k, ...daily.map((g) => g.key)]);
+    for (const c of (r.changes || []).filter((x) => !x.key || !seen.has(x.key))) {
+      const ic = c.key && (iconsOf([c.key])[0] || c.icon), m = c.mechKey && r.mechanics.find((x) => x.key === c.mechKey);
+      out.push(tile({ key: c.id, img: ic, size: 'mid', label: KIND[c.kind] || 'Khác', title: shortName(c.title), line: firstSentence(c.text), at: gameLink(c) || pageUrl(c), hue: m ? LANE_HUE[laneOf(r, m)] ?? 262 : undefined, icons: m && iconsOf((m.topGames || []).map((g) => g.key)) }));
+    }
+    if (r.changes && !r.changes.length) out.push(tile({ plain: true, size: 'mid', title: 'Hôm nay không có thay đổi đáng kể' }));
+
+    // hướng của tuần, chấm điểm gợi ý
+    (r.focus?.directions || []).forEach((d, i) => out.push(tile({ hue: LANE_HUE[d.lane] ?? 262, size: 'wide side', label: `Hướng tuần này, ${(LANE[d.lane] || 'chưa xếp loại').toLowerCase()}`, title: d.concept ? d.concept.name : d.name, line: cap(d.gap || d.hook), icons: d.refs.map((g) => g.icon).filter(Boolean), at: `data-dt="dir|${i}"` })));
+    const s7 = r.scorecard?.h7;
+    if (s7?.n) out.push(tile({ hue: 262, size: 'mid', label: 'Gợi ý trước đây có đúng không', title: `${s7.up} trên ${s7.n} game còn tăng tiếp sau 7 ngày`, line: s7.base != null ? `Chọn ngẫu nhiên thì khoảng ${s7.base}% tăng tiếp` : '', at: 'data-dt="score|"' }));
+    if (!r.changes && B) out.push(tile({ hue: 48, size: 'mid', title: 'Bản tin kiểu cũ', line: latest ? 'Báo cáo kiểu mới có từ lần cập nhật sau' : 'Ngày này chưa có báo cáo kiểu mới', at: 'data-dt="brief|"' }));
+
+    // cơ chế, tin, theo dõi
+    const green = (r.mechanics || []).filter((m) => laneOf(r, m) === 'green').slice(0, 4);
+    const picks = latest ? (Array.isArray(news?.aiDigest) && news.aiDigest.length ? news.aiDigest : news?.items || []).slice(0, 4) : [];
+    const wr = []; if (latest) for (const k of watchKeys().slice(0, 7)) { const a = await appOrNg(k), x = bestRanks(h, k); wr.push(rowItem({ at: a.ng && !D.apps[k] ? `data-ng="${esc(k)}"` : `data-app="${esc(k)}"`, img: a.i, t: shortName(a.t), v: x.now ? `#${x.now}` : '–' })); }
+    return `<div class="daybar">${sel('rep.day', [['', `Mới nhất (${dmy(ix.dates[0])})`], ...ix.dates.slice(1).map((d) => [d, dmy(d)])], '')}<span>Dữ liệu ngày ${dmy(r.chartDate || r.date)}. <a href="#/health">${bad.length ? `${bad.length} nguồn lỗi hoặc lấy thiếu` : 'Các nguồn đang bật đều chạy tốt'}</a></span></div>
+      ${tiles(out)}
+      ${green.length ? `<section class="section"><h2>Cơ chế còn cửa <a href="#/mechs">Tất cả cơ chế</a></h2>${tiles(green.map((m) => mechTile(m, 'green')))}</section>` : ''}
+      ${picks.length || wr.length ? `<section class="section">${tiles([picks.length ? listTile('Tin chọn lọc', picks.map((x) => rowItem({ at: pageUrl({ url: x.link }), t: x.title, s: x.why || x.source })), { size: wr.length ? 'half' : 'full', at: 'data-url="#/news"' }) : '', wr.length ? listTile('Đang theo dõi', wr, { size: picks.length ? 'half' : 'full', at: 'data-url="#/watch"' }) : ''])}</section>` : ''}`;
   }
 
   /* ===== 3 game chơi thử mỗi ngày (crawler/brief.js → dailyPlay) ===== */
   function played() { try { return JSON.parse(localStorage.getItem('ct-played') || '{}'); } catch { return S._played || {}; } }
   function setPlayed(k, v) { const p = played(); if (v) p[k] = new Date().toISOString().slice(0, 10); else delete p[k]; S._played = p; try { localStorage.setItem('ct-played', JSON.stringify(p)); } catch { /* chỉ trong phiên */ } }
-  function dailyCard(B) {
-    const P = played();
-    const done = B.daily.filter((g) => P[g.key]).length;
-    return `<div class="today-head"><h2>Chơi thử hôm nay</h2>
-        <div class="prog"><span>${done}/${B.daily.length} đã chơi</span><span class="dots">${B.daily.map((g) => `<i class="${P[g.key] ? 'on' : ''}"></i>`).join('')}</span></div></div>
-      <div class="plays">${B.daily.map((g) => `<article class="playcard s-${esc(g.slot)} ${P[g.key] ? 'done' : ''}">
-        <div class="slot"><span>${esc(g.label)}</span></div>
-        <div class="head" ${D.apps[g.key] ? `data-app="${esc(g.key)}"` : `data-ng="${esc(g.key)}"`}>${icon(g.icon, 'lg')}<div><div class="t">${esc(g.title)}</div><div class="gd">${esc(g.dev || '')}${g.storeName ? ', ' + esc(g.storeName) : ''}${g.genre ? ` – ${esc(g.genre.split(' /')[0])}` : ''}</div></div></div>
-        <div class="why">${esc(g.reason)}</div>
-        ${g.pain ? `<div class="pain">${esc(g.pain.charAt(0).toUpperCase() + g.pain.slice(1))}</div>` : ''}
-        ${g.about ? `<div class="why gd">${esc(g.about)}</div>` : ''}
-        <div class="ask"><b>Khi chơi, để ý</b>${g.look?.length ? `<ul class="summary">${g.look.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : esc(g.focus)}</div>
-        <div class="acts">${g.url ? `<a class="btn primary" target="_blank" rel="noopener" href="${esc(g.url)}">Mở trên store</a>` : ''}
-          <button class="btn" data-idea="${esc(JSON.stringify({ title: `Ghi chú: ${g.title}`, notes: `${g.label} – ${g.reason}\nCâu hỏi: ${g.focus}\n\nGhi chú của bạn: `, source: 'Chơi thử ' + B.date }))}">Ghi chú</button>
-          <label class="chk"><input type="checkbox" data-played="${esc(g.key)}" ${P[g.key] ? 'checked' : ''}> Đã chơi</label></div>
-      </article>`).join('')}</div>`;
-  }
   document.addEventListener('change', (e) => { const c = e.target.closest('[data-played]'); if (c) { setPlayed(c.dataset.played, c.checked); render(); } });
 
   /* ================= Thị trường theo thể loại + ma trận thể loại × cơ chế ================= */
-  async function vGenres() {
-    const r = await reportLatest();
-    if (!r?.genres) return '<div class="note">Chưa có dữ liệu thể loại. Phần này có từ lần crawl tiếp theo.</div>';
+  function genreTables(r) {
     const pct = (v) => (v == null ? '–' : `${String(v).replace('.', ',')}%`);
     const gAct = (g, m = '') => `data-gm="${esc(g)}|${esc(m)}"`;
     const genres = r.genres;
@@ -1052,29 +1202,59 @@
     const cellOf = {}; for (const c of r.matrix) cellOf[`${c.mech}|${c.genre}`] = c;
     const maxC = Math.max(1, ...r.matrix.map((c) => c.charted));
     const mechRows = mechs.map((m) => ({ m, name: r.matrix.find((c) => c.mech === m).mechName, tot: r.matrix.filter((c) => c.mech === m).reduce((a, c) => a + c.charted + c.hot * 3, 0) })).sort((a, b) => b.tot - a.tot);
-    return `<details class="howto"><summary>Cách dùng trang này</summary><div>(1) Xem thể loại nào đang chiếm chỗ, đang nóng hoặc đang lên ở Trung Quốc trước. (2) Tìm <b>hướng lai</b>: cơ chế puzzle đem sang thể loại khác (RPG, idle, chiến thuật…). Game lai thường giữ chân lâu hơn nhờ meta sâu, và hợp hướng 2 vòng lặp của bạn. Bấm vào thể loại hoặc ô ma trận để lọc bảng xếp hạng theo đúng nhóm đó.</div></details>
-      <div class="section"><h2>Thị trường theo thể loại</h2>
-        <p class="desc">Càng lên cao càng nhiều game mới tăng mạnh; càng sang phải càng đông studio. Góc trên bên trái là chỗ đáng xem nhất. "Tăng mạnh" = đà tăng thuộc top 25% game mới.</p>
-        <div class="card" style="margin-bottom:14px">${bubble(genres.filter((g) => g.key !== 'other' && g.newGames >= 5).map((g) => ({ label: g.name.split(' /')[0], name: g.name, x: g.studios, y: g.hotRatio, r: g.top100, attrs: gAct(g.key), tip: [[`${g.hotRatio ?? '–'}%`, `game mới tăng mạnh (${g.hot}/${g.newGames})`], [g.studios, 'studio trong 60 ngày'], [g.top100, 'game trong top 100'], [pct(g.cnShare), 'thị phần Trung Quốc'], [pct(g.usShare), 'thị phần Mỹ']] })), { lanes: false })}</div>
-        <table><thead><tr><th>Thể loại</th><th class="num">Top 100</th><th style="width:16%"></th><th class="num">±7 ngày</th><th class="num">Game mới tăng mạnh</th><th class="num">Studio</th><th class="num">Mỹ</th><th class="num">Trung Quốc</th><th>Tín hiệu</th></tr></thead><tbody>
+    return `<div class="section"><div class="tscroll"><table><thead><tr><th>Thể loại</th><th class="num">Top 100</th><th style="width:16%"></th><th class="num">±7 ngày</th><th class="num">Game mới tăng mạnh</th><th class="num">Studio</th><th class="num">Mỹ</th><th class="num">Trung Quốc</th><th>Tín hiệu</th></tr></thead><tbody>
         ${genres.map((g) => `<tr class="click" ${gAct(g.key)}><td><b>${esc(g.name)}</b></td><td class="num">${g.top100}</td><td><div class="bar" style="width:${Math.round((100 * g.top100) / Math.max(1, ...genres.map((x) => x.top100)))}%"></div></td><td class="num ${g.delta7 > 0 ? 'up' : g.delta7 < 0 ? 'down' : ''}">${g.delta7 == null ? '–' : (g.delta7 > 0 ? '+' : '') + g.delta7}</td>
           <td class="num" data-v="${g.hotRatio ?? ''}">${g.hotRatio != null ? `<b>${g.hotRatio}%</b> ` : ''}<span class="gd">${g.hot}/${g.newGames}</span></td><td class="num">${g.studios}</td><td class="num">${pct(g.usShare)}</td><td class="num ${g.cnShare - g.usShare >= 5 ? 'nw' : ''}">${pct(g.cnShare)}</td>
-          <td>${g.flags.map((f) => `<span class="tag ${f === 'TQ đi trước' ? 'warn' : ''}">${esc(f)}</span>`).join(' ')}</td></tr>`).join('')}</tbody></table></div>
-      <div class="section"><h2>Hướng lai đáng chú ý</h2>
-        <p class="desc">Cơ chế đem sang thể loại khác họ: xếp theo số game mới tăng mạnh, số game trong top 100 và số studio đang làm (ít studio = còn chỗ).</p>
-        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">${(r.crossovers || []).map((c) => `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(c.label)}</b><button class="btn" ${gAct(c.genre, c.mech)}>Xem game →</button></div>
-          <div class="gd" style="margin:4px 0">${esc(c.reason)}</div>
-          <div class="gd">${c.examples.map((e) => `<a href="#" ${e.ng ? `data-ng="${esc(e.key)}"` : `data-app="${esc(e.key)}"`}>${esc(e.title)}</a>${e.fit ? '' : ' <span class="gd">(khó làm một mình)</span>'}`).join(' · ')}</div></div>`).join('') || '<div class="gd">Chưa có.</div>'}</div></div>
-      <details class="section fold"><summary>Ma trận thể loại × cơ chế</summary>
+          <td>${g.flags.map((f) => `<span class="tag ${f === 'TQ đi trước' ? 'warn' : ''}">${esc(f)}</span>`).join(' ')}</td></tr>`).join('')}</tbody></table></div></div>
+      <details class="section fold" open><summary>Ma trận thể loại × cơ chế</summary>
         <p class="desc">Mỗi ô: số game trong bảng xếp hạng có cơ chế (dòng) thuộc/lai với thể loại (cột). <span class="tag nw">🔥n</span> = n game mới tăng mạnh. Ô viền đứt = hướng lai (khác họ thể loại). Bấm ô để lọc bảng xếp hạng.</p>
         <div style="overflow:auto"><table data-nosort class="matrix"><thead><tr><th>Cơ chế \ Thể loại</th>${cols.map((g) => `<th class="num" style="writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap">${esc(genreName(g).split(' /')[0])}</th>`).join('')}</tr></thead><tbody>
         ${mechRows.map(({ m, name }) => `<tr><td style="white-space:nowrap">${esc(name)}</td>${cols.map((g) => { const c = cellOf[`${m}|${g}`]; if (!c) return '<td></td>'; const a = Math.min(0.85, 0.12 + (c.charted / maxC) * 0.9);
           return `<td class="num click" ${gAct(g, m)} title="${esc(`${c.mechName} × ${c.genreName}: ${c.charted} game trong bảng (${c.top100} top 100), ${c.newGames} game mới (${c.hot} tăng mạnh), ${c.studios} studio`)}" style="background:color-mix(in srgb, var(--accent) ${Math.round(a * 100)}%, transparent);${c.cross ? 'outline:1px dashed var(--muted);outline-offset:-3px;' : ''}">${c.charted || ''}${c.hot ? ` <span class="nw">🔥${c.hot}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}
         </tbody></table></div></details>`;
   }
+  async function vGenres() {
+    const r = await reportLatest();
+    if (!r?.genres) return '<div class="note">Chưa có dữ liệu thể loại. Phần này có từ lần crawl tiếp theo.</div>';
+    await load('newgames.json');
+    const genres = r.genres.filter((g) => g.key !== 'other').sort((a, b) => b.top100 - a.top100);
+    const heat = (g) => (g.hotRatio == null ? null : g.hotRatio >= 30 ? 'green' : g.hotRatio >= 18 ? 'yellow' : 'red');
+    const head = `<div class="fbar">${viewSeg()}</div>`;
+    if (S.full) return head + genreTables(r);
+    const sizes = ['xl', 'tall', 'tall'];
+    return `${head}<section class="section"><p class="desc">Xanh: nhiều game mới đang tăng mạnh. Vàng: mức trung bình. Đỏ: ít game mới lên nổi. Thẻ lớn là thể loại chiếm nhiều chỗ nhất trong top 100.</p>
+        ${tiles(genres.map((g, i) => tile({ hue: LANE_HUE[heat(g)] ?? 262, size: sizes[i] || 'small', big: g.hotRatio != null ? `${g.hotRatio}%` : '–', title: g.name.split(' /')[0], line: `game mới tăng mạnh${g.flags.includes('TQ đi trước') ? ', Trung Quốc đi trước' : ''}`, icons: i < 3 ? iconsOf(genreGames(r, g.key)) : null, at: `data-dt="genre|${esc(g.key)}"` })))}</section>
+      <section class="section"><h2>Đông hay vắng</h2><p class="desc">Càng lên cao càng nhiều game mới tăng mạnh, càng sang phải càng đông studio.</p>
+        <article class="tile plain full">${bubble(genres.filter((g) => g.newGames >= 5).map((g) => ({ label: g.name.split(' /')[0], name: g.name, x: g.studios, y: g.hotRatio, r: g.top100, attrs: `data-dt="genre|${esc(g.key)}"`, tip: [[`${g.hotRatio ?? '–'}%`, 'game mới tăng mạnh'], [g.studios, 'studio trong 60 ngày'], [g.top100, 'game trong top 100']] })), { lanes: false })}</article></section>
+      <section class="section"><h2>Hướng lai đáng chú ý</h2><p class="desc">Cơ chế puzzle đem sang thể loại khác, ưu tiên chỗ còn ít studio làm.</p>
+        ${tiles((r.crossovers || []).map((c, i) => tile({ key: c.label, size: 'mid', title: `${c.mechName.split(' /')[0].split(' (')[0]} ghép ${c.genreName.split(' /')[0]}`, line: `${c.hot}/${c.newGames} game mới tăng mạnh, ${c.studios} studio`, icons: iconsOf(c.examples.map((e) => e.key)), at: `data-dt="cross|${i}"` })))}</section>`;
+  }
+  const genreGames = (r, g) => { const s = new Set(); for (const c of r.matrix.filter((x) => x.genre === g).sort((a, b) => b.top100 - a.top100)) for (const e of c.examples || []) s.add(e.key); if (s.size < 4) for (const [k, t] of Object.entries(D.tags || {})) { if (s.size >= 5) break; if (t.g === g && D.apps[k]) s.add(k); } return [...s].slice(0, 5); };
+  DT.genre = async (k) => {
+    const r = await reportLatest(), g = r.genres.find((x) => x.key === k); if (!g) return null;
+    const pct = (v) => (v == null ? '–' : `${String(v).replace('.', ',')}%`);
+    const ms = r.matrix.filter((c) => c.genre === k).sort((a, b) => b.charted - a.charted).slice(0, 8);
+    return { key: k, hue: LANE_HUE[g.hotRatio >= 30 ? 'green' : g.hotRatio >= 18 ? 'yellow' : 'red'], title: g.name, sub: g.flags.join(', '), acts: `<button class="btn primary" data-gm="${esc(k)}|">Xem game trong bảng xếp hạng</button><button class="btn" data-gm="${esc(k)}|" data-go="newgames">Game mới cùng thể loại</button>`,
+      body: `${kv([['Game mới tăng mạnh', `${g.hot}/${g.newGames}`], ['Game trong top 100', g.top100], ['So với 7 ngày trước', g.delta7 == null ? '–' : move(g.delta7) || '0'], ['Studio trong 60 ngày', g.studios], ['Thị phần Mỹ', pct(g.usShare)], ['Thị phần Trung Quốc', pct(g.cnShare)], ['Quảng cáo đang chạy', fmt(g.ads)], ['Game lai', g.hybrid]])}
+        ${ms.length ? `<h3>Cơ chế hay gặp</h3>${rows(ms.map((c) => rowItem({ at: `data-gm="${esc(k)}|${esc(c.mech)}"`, t: c.mechName, s: `${c.hot}/${c.newGames} game mới tăng mạnh, ${c.studios} studio`, v: `${c.charted} game` })))}` : ''}` };
+  };
+  DT.cross = async (i) => {
+    const c = (await reportLatest()).crossovers[+i];
+    return c && { key: c.label, title: c.label, sub: c.reason, acts: `<button class="btn primary" data-gm="${esc(c.genre)}|${esc(c.mech)}">Xem game trong bảng xếp hạng</button><button class="btn" data-mech="${esc(c.mech)}">Chi tiết cơ chế</button>`,
+      body: `${kv([['Game mới tăng mạnh', `${c.hot}/${c.newGames}`], ['Game trong bảng', c.charted], ['Trong top 100', c.top100], ['Studio', c.studios]])}<h3>Game tiêu biểu</h3>${rows(c.examples.map((e) => rowItem({ at: e.ng ? `data-ng="${esc(e.key)}"` : `data-app="${esc(e.key)}"`, img: iconsOf([e.key])[0] || '', t: e.title, s: e.fit ? '' : 'Khó làm một mình' })))}` };
+  };
 
   /* ================= Chi tiết cơ chế ================= */
   // Danh sách cơ chế: bong bóng (đông hay vắng, có tăng không) + bảng số liệu
+  function mechCards(r) {
+    const pins = new Set(S.rep.pins || []);
+    const ranked = (prof().on ? personalRank(r.mechanics) : r.mechanics.map((m) => ({ ...m, pScore: m.score }))).sort((a, b) => pins.has(b.key) - pins.has(a.key) || b.pScore - a.pScore);
+    const pc = (m) => (m.newGames ? Math.round((100 * m.hotNewGames) / m.newGames) : null);
+    const sec = (lane, t, p, big) => { const l = ranked.filter((m) => laneOf(r, m) === lane); return l.length ? `<section class="section"><h2>${t}</h2><p class="desc">${p}</p>${tiles(l.map((m, i) => mechTile(m, lane, big && i < 2 ? 'wide' : 'small')))}</section>` : ''; };
+    return `<div class="fbar">${viewSeg()}<button class="btn" data-act="settings">Sửa hồ sơ</button></div>
+      ${sec('green', 'Còn cửa', 'Game mới vẫn lên được và chưa quá đông studio.', true)}${sec('yellow', 'Nóng nhưng đông', 'Vẫn tăng tốt nhưng nhiều người cùng làm, cần điểm khác biệt rõ.')}${sec('red', 'Nên tránh', 'Quá đông hoặc ít game mới lên nổi.')}${sec(null, 'Chưa xếp loại', 'Hoặc còn quá ít game mới, hoặc đang nóng nhưng đã có hãng lớn, nên cần xem kỹ từng game.')}
+      <section class="section"><h2>Đông hay vắng</h2><p class="desc">Góc trên bên trái đáng xem nhất: nhiều game mới tăng mạnh mà còn ít studio làm.</p><article class="tile plain full">${bubble(ranked.filter((m) => m.newGames >= 5).map((m) => ({ label: m.name.split(/ [(/]/)[0], name: m.name, x: m.cloneDevs, y: pc(m), r: m.top100, lane: laneOf(r, m), attrs: `data-mech="${esc(m.key)}"`, tip: [[`${pc(m)}%`, `game mới tăng mạnh (${m.hotNewGames}/${m.newGames})`], [m.cloneDevs, 'studio trong 60 ngày'], [m.top100, 'game trong top 100'], [LANE[laneOf(r, m)] || 'Chưa xếp loại', '']] })))}</article></section>`;
+  }
   function mechList(r, mh) {
     const lane = (m) => (m.lane !== undefined ? m.lane : ['green', 'yellow', 'red'].find((k) => r.brief?.lanes?.[k]?.some((x) => x.key === m.key)) || null);
     const pins = new Set(S.rep.pins || []);
@@ -1083,10 +1263,8 @@
     const list = ranked.sort((a, b) => pins.has(b.key) - pins.has(a.key) || by(b) - by(a));
     const pc = (m) => (m.newGames ? Math.round((100 * m.hotNewGames) / m.newGames) : null);
     const n = Math.min(21, mh?.dates?.length || 0);
-    return `<section class="section"><div class="card">${bubble(list.filter((m) => m.newGames >= 5).map((m) => ({ label: m.name.split(/ [(/]/)[0], name: m.name, x: m.cloneDevs, y: pc(m), r: m.top100, lane: lane(m), attrs: `data-mech="${esc(m.key)}"`, tip: [[`${pc(m)}%`, `game mới tăng mạnh (${m.hotNewGames}/${m.newGames})`], [m.cloneDevs, 'studio trong 60 ngày'], [m.top100, 'game trong top 100'], [LANE[lane(m)] || 'Chưa xếp loại', '']] })))}</div>
-        <p class="desc">Góc trên bên trái đáng xem nhất: nhiều game mới tăng mạnh mà còn ít studio làm. Chỉ vẽ cơ chế có từ 5 game mới.</p></section>
-      <section class="section"><h2>Tất cả cơ chế</h2>
-        ${fbar([seg('rep.sort', [['score', 'Điểm đề xuất'], ['opp', 'Cơ hội'], ['feas', 'Dễ làm'], ['growth', 'Đang lên'], ['newg', 'Game mới']], 'Sắp xếp'), seg('prof.on', [[true, 'Theo hồ sơ của bạn'], [false, 'Mặc định']], 'Cách tính'), '<button class="btn" data-act="settings">Sửa hồ sơ</button>'])}
+    return `<section class="section"><h2>Tất cả cơ chế</h2>
+        ${fbar([viewSeg(), seg('rep.sort', [['score', 'Điểm đề xuất'], ['opp', 'Cơ hội'], ['feas', 'Dễ làm'], ['growth', 'Đang lên'], ['newg', 'Game mới']], 'Sắp xếp'), seg('prof.on', [[true, 'Theo hồ sơ của bạn'], [false, 'Mặc định']], 'Cách tính'), '<button class="btn" data-act="settings">Sửa hồ sơ</button>'])}
         <div class="tscroll"><table><thead><tr><th></th><th>Cơ chế</th><th>Tín hiệu</th><th class="num">Điểm đề xuất</th><th class="num">Cơ hội</th><th class="num">Dễ làm</th><th class="num">Top 100</th><th class="num">±7 ngày</th><th>${n} ngày</th><th class="num">Game mới tăng mạnh</th><th class="num">Studio</th></tr></thead><tbody>
         ${list.map((m) => `<tr class="click ${pins.has(m.key) ? 'pinned' : ''}" data-mech="${esc(m.key)}"><td><button class="pin ${pins.has(m.key) ? 'on' : ''}" data-pin="${esc(m.key)}" aria-label="Ghim ${esc(m.name)}" title="Ghim lên đầu">📌</button></td>
           <td><b>${esc(m.name)}</b></td><td>${laneTag(lane(m))}</td><td class="num"><b>${m.pScore}</b></td><td class="num">${m.opportunity}</td><td class="num">${m.pFeas}</td><td class="num">${m.top100}</td>
@@ -1102,74 +1280,57 @@
     const ng = await load('newgames.json');
     const ads = await load('ads.json');
     const pl = await load('playables.json');
-    if (!r.mechanics.some((m) => m.key === S.mech)) return mechList(r, mh);
+    if (!r.mechanics.some((m) => m.key === S.mech)) return S.full ? mechList(r, mh) : mechCards(r);
     const m = r.mechanics.find((x) => x.key === S.mech);
     const s = mh?.series?.[m.key] || {};
     const dates = mh?.dates || [r.date];
     const newG = (ng?.items || []).filter((x) => mechMatch(m, x.key, x.title, aim)).sort((a, b) => b.momentum - a.momentum).slice(0, 12);
     const adG = (ads?.items || []).filter((x) => mechMatch(m, `${x.store}:${x.appId}`, x.gameName, aim)).slice(0, 8);
     const plG = (pl?.items || []).filter((x) => (x.mech || []).includes(m.key)).slice(0, 8);
-    const pf = personalFeas(m);
-    return `<div class="fbar"><button class="btn" data-k="mech" data-v="">← Tất cả cơ chế</button>${sel('mech', r.mechanics.map((x) => [x.key, x.name]), 'Cơ chế')}</div>
-      <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(m.name)}</h2><span class="score">${m.score}</span></div>
-        <p>${esc(m.hook)}</p>
-        <div class="kv"><div><b>${m.opportunity}</b><span>Cơ hội thị trường</span></div><div><b>${m.feasibility}${pf !== m.feasibility ? ` → ${pf}` : ''}</b><span>Khả thi (→ theo hồ sơ)</span></div>
-          <div><b>${m.inCharts}</b><span>Game trong bảng</span></div><div><b>${m.top100}</b><span>Trong top 100</span></div><div><b>${m.newGames} (${m.hotNewGames})</b><span>Game mới (nóng)</span></div>
-          <div><b>${m.cloneDevs}</b><span>Studio clone 60 ngày</span></div><div><b>${m.china}</b><span>Top 150 Trung Quốc</span></div><div><b>${m.activeAds}</b><span>Quảng cáo đang chạy</span></div></div>
-        <div class="gd">Kiếm tiền: ${esc(m.monet)} · Độ khó làm một mình: ${m.build}/5 · Art: ${m.art}/3${m.threeD ? ' · thường 3D' : ''} · Hướng biến tấu: ${m.twists.map(esc).join('; ')}</div>
-        ${risksOf(m).length ? `<div class="gd down">Rủi ro: ${risksOf(m).map(esc).join('; ')}</div>` : ''}
-        <div class="row no-print" style="margin-top:8px">${watchMechBtn(m.key)}<button class="btn" data-idea="${esc(JSON.stringify({ title: m.name, core: m.hook, meta: m.twists[0] || '', notes: whyOf(m).join('; '), source: 'Cơ chế ' + r.date }))}">💡 Lưu vào sổ ý tưởng</button></div></div>
-      <div class="dash" style="margin-top:14px">
-        <div class="card"><h2 class="ch">Số game trong top 100</h2>${dates.length > 1 ? lineSmall((s.top100 || []).map((v) => v || 0), dates) : '<div class="gd">Cần ít nhất 2 ngày dữ liệu.</div>'}</div>
-        <div class="card"><h2 class="ch">Điểm cơ hội</h2>${dates.length > 1 ? lineSmall((s.opportunity || []).map((v) => v || 0), dates) : '<div class="gd">Cần ít nhất 2 ngày dữ liệu.</div>'}</div>
-        <div class="card"><h2 class="ch">Game tiêu biểu trên bảng xếp hạng</h2>${m.topGames.map((g) => `<div class="gr" data-app="${esc(g.key)}" style="padding:4px 0">${icon(D.apps[g.key]?.i, 'sm')}<div style="flex:1"><div class="gt">${esc(g.title)}</div><div class="gd">${esc(g.chart)} · ${esc(D.meta.countries.find((c) => c.code === g.cc)?.name || '')}</div></div><b>#${g.rank}</b></div>`).join('') || '<div class="gd">Không có.</div>'}</div>
-        <div class="card"><h2 class="ch">Game mới cùng cơ chế</h2>${newG.map((x) => `<div class="gr" data-ng="${esc(x.key)}" style="padding:4px 0">${icon(x.icon, 'sm')}<div style="flex:1"><div class="gt">${esc(x.title)}</div><div class="gd">${esc(x.dev || '')} · ${x.age} ngày · ${x.store === 'gplay' ? fmt(x.installsPerDay) + '/ngày' : x.ratingsPerDay + ' đg/ngày'}</div></div><span class="up">${x.momentum}</span></div>`).join('') || '<div class="gd">Không có.</div>'}</div>
-        <div class="card"><h2 class="ch">Quảng cáo</h2><div class="grid ads" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${adG.map((x) => `<div class="card ad"><div class="ad-media" ${x.video ? `data-play="${esc(x.video)}"` : ''}>${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : `<div class="ad-text">${esc(x.format)}</div>`}${x.video ? '<span class="play">▶</span>' : ''}</div><div class="b gd">${esc(x.gameName)}<br>${x.days} ngày · ${x.score} điểm</div></div>`).join('') || '<div class="gd">Không có.</div>'}</div></div>
-        <div class="card"><h2 class="ch">Playable</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${plG.map((x) => `<div class="card pl-card"><div class="pl-thumb" data-playable="${esc(x.url)}">${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : '<div class="ad-text">▶</div>'}<span class="play">▶</span></div><div class="b gd">${esc(x.name)}<br>${esc(x.source)}</div></div>`).join('') || '<div class="gd">Không có.</div>'}</div></div>
-      </div>`;
+    const pf = personalFeas(m), ln = laneOf(r, m), risks = risksOf(m);
+    const chartCard = (t, v) => `<article class="tile plain half"><h3>${t}</h3>${dates.length > 1 ? lineSmall((v || []).map((q) => q || 0), dates, { h: 190 }) : '<p>Cần ít nhất 2 ngày dữ liệu.</p>'}</article>`;
+    return `<div class="fbar"><button class="btn" data-k="mech" data-v="">Tất cả cơ chế</button>${sel('mech', r.mechanics.map((x) => [x.key, x.name]), '')}</div>
+      <article class="tile lead-t" style="--h:${LANE_HUE[ln] ?? 262}"><div class="lb">${esc(LANE[ln] || 'Chưa xếp loại')}</div><h3>${esc(m.name)}</h3><p>${esc(m.hook)}</p><div class="ics">${iconsOf(m.topGames.map((g) => g.key)).slice(0, 6).map((q) => icon(q)).join('')}</div>
+        <div class="row no-print">${watchMechBtn(m.key)}<button class="btn" data-idea="${esc(JSON.stringify({ title: m.name, core: m.hook, meta: m.twists[0] || '', notes: whyOf(m).join('; '), source: 'Cơ chế ' + r.date }))}">Lưu vào sổ ý tưởng</button></div></article>
+      ${kv([['Game mới tăng mạnh', `${m.hotNewGames}/${m.newGames}`], ['Studio trong 60 ngày', m.cloneDevs], ['Game trong top 100', m.top100], ['Game trong các bảng', m.inCharts], ['Top 150 Trung Quốc', m.china], ['Quảng cáo đang chạy', m.activeAds], ['Cơ hội, thang 100', m.opportunity], ['Dễ làm theo hồ sơ, thang 100', pf]])}
+      <section class="section">${tiles([`<article class="tile plain half"><h3>Hướng biến tấu</h3><ul class="summary">${m.twists.map((q) => `<li>${esc(q)}</li>`).join('')}</ul></article>`, `<article class="tile plain half"><h3>${risks.length ? 'Rủi ro' : 'Khi làm một mình'}</h3><ul class="summary">${risks.map((q) => `<li>${esc(q)}</li>`).join('')}<li>Độ khó ${m.build}/5, art ${m.art}/3${m.threeD ? ', thường làm 3D' : ''}</li><li>Kiếm tiền: ${esc(m.monet)}</li></ul></article>`, chartCard('Số game trong top 100', s.top100), chartCard('Điểm cơ hội', s.opportunity)])}</section>
+      <section class="section">${tiles([listTile('Game dẫn đầu', m.topGames.slice(0, 8).map((g) => rowItem({ at: `data-app="${esc(g.key)}"`, img: D.apps[g.key]?.i, t: g.title, s: ccName(g.cc), v: `#${g.rank}` })), { size: 'half' }), listTile('Game mới', newG.slice(0, 8).map((x) => rowItem({ at: `data-ng="${esc(x.key)}"`, img: x.icon, t: x.title, s: `${x.age} ngày`, v: ngShort(x) })), { size: 'half' })])}</section>
+      ${adG.length ? `<section class="section"><h2>Quảng cáo</h2><div class="shots-g">${adG.map(adCard).join('')}</div></section>` : ''}
+      ${plG.length ? `<section class="section"><h2>Playable</h2><div class="shots-g">${plG.map((x) => shot({ key: x.name, img: x.thumb || x.icon, title: x.name, line: x.source, at: `data-playable="${esc(x.url)}"`, play: 'Chơi thử' })).join('')}</div></section>` : ''}`;
   }
-  function watchMechBtn(k) { const pins = new Set(S.rep.pins || []); return `<button class="btn" data-pin="${esc(k)}">${pins.has(k) ? '📌 Đang ghim' : '📌 Ghim cơ chế'}</button>`; }
+  function watchMechBtn(k) { const pins = new Set(S.rep.pins || []); return `<button class="btn" data-pin="${esc(k)}">${pins.has(k) ? 'Bỏ ghim' : 'Ghim cơ chế'}</button>`; }
 
   /* ================= Theo dõi game ================= */
   async function vWatch() {
     await load('config-watchlist.json');
     const keys = watchKeys();
-    if (!keys.length) return `<div class="note">Chưa theo dõi game nào. Mở một game bất kỳ (bấm vào tên game ở các tab) rồi bấm <b>☆ Theo dõi game</b>. Muốn nhận cảnh báo Telegram/email khi game tăng/giảm hạng, bấm thêm <b>🔔 Nhận cảnh báo</b> để lưu vào repo.</div>`;
-    const hs = await allHists();
-    const ads = await load('ads.json');
-    const pl = await load('playables.json');
-    const news = await load('news.json');
-    const rv = await load('reviews.json');
-    const repoKeys = new Set((D.cache['config-watchlist.json'] || []).map((w) => w.key));
-    const cards = [];
+    if (!keys.length) return `<div class="note">Chưa theo dõi game nào. Mở một game bất kỳ rồi bấm <b>Theo dõi game</b>. Muốn nhận cảnh báo Telegram hoặc email khi game đổi hạng, bấm thêm <b>Nhận cảnh báo</b> để lưu vào repo.</div>`;
+    const hs = await allHists(), list = [];
     for (const k of keys) {
       const a = await appOrNg(k);
-      const us = hs.us ? bestRanks(hs.us, k) : { series: [] };
-      const per = D.meta.countries.map((c) => ({ c, b: hs[c.code] ? bestRanks(hs[c.code], k) : { now: 0 } })).filter((x) => x.b.now);
-      const id = k.slice(k.indexOf(':') + 1);
-      const myAds = (ads?.items || []).filter((x) => x.appId === id || (x.gameName || '').toLowerCase() === (a.t || '').toLowerCase());
-      const myPl = (pl?.items || []).filter((x) => x.chart?.key === k);
-      const myNews = (news?.items || []).filter((x) => (x.games || []).some((g) => g.key === k)).slice(0, 3);
-      const r = rv?.games?.[k];
-      const dl = estDl(D.apps[k] || {});
-      cards.push(`<div class="card">
-        <div class="row" style="justify-content:space-between"><div class="gr" data-app="${esc(k)}" style="padding:0">${icon(a.i)}<div><div class="gt">${esc(a.t)}</div><div class="gd">${esc(a.d || '')} · ${STORE_NAME[k.slice(0, k.indexOf(':'))]}${repoOn(repoKeys, k)}</div></div></div>
-          <div class="row">${compareBtn(k)}<button class="btn" data-watch="${esc(k)}" title="Bỏ theo dõi trên trình duyệt này">✕</button></div></div>
-        <div class="row" style="margin:8px 0;gap:14px">${per.map(({ c, b }) => `<span><b>#${b.now}</b> ${esc(c.name)} ${b.prev ? (b.prev - b.now > 0 ? `<span class="up">▲${b.prev - b.now}</span>` : b.prev - b.now < 0 ? `<span class="down">▼${b.now - b.prev}</span>` : '') : ''}</span>`).join('') || '<span class="gd">Không có trong bảng xếp hạng nào</span>'}</div>
-        ${us.series.some(Boolean) ? `<div class="gd">Hạng tốt nhất ở Mỹ (30 ngày)</div>${spark(us.series.slice(-30), { w: 300, h: 40 })}` : ''}
-        <div class="kv3"><div><b>${dl ? fmt(dl) : '–'}</b><span>≈ lượt tải/ngày</span></div><div><b>${myAds.filter((x) => x.active).length}</b><span>QC đang chạy</span></div><div><b>${myPl.length}</b><span>playable</span></div></div>
-        ${r ? `<div class="gd"><b>Người chơi:</b> ${r.avg}★ (${r.count} review mới)${r.ai?.summary ? ' · ' + esc(r.ai.summary) : ''} <a href="#/reviews">xem →</a></div>` : ''}
-        ${myNews.map((x) => `<div class="gd">📰 <a target="_blank" rel="noopener" href="${esc(x.link)}">${esc(x.title)}</a></div>`).join('')}</div>`);
+      const per = D.meta.countries.map((c) => ({ c, b: hs[c.code] ? bestRanks(hs[c.code], k) : { now: 0 } })).filter((x) => x.b.now).sort((x, y) => x.b.now - y.b.now);
+      list.push({ k, a, top: per[0], n: per.length });
     }
-    return `<p class="desc muted">${keys.length} game. ★ lưu trên trình duyệt này; game có 🔔 đã lưu vào repo nên sẽ có cảnh báo hằng ngày (Telegram/email). "≈ lượt tải/ngày" là ước lượng thô từ tốc độ tăng đánh giá.</p>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(360px,1fr))">${cards.join('')}</div>`;
+    return `<p class="desc">${keys.length} game, xếp theo hạng tốt nhất. Danh sách lưu trên trình duyệt này; game đã bật cảnh báo thì lưu trong repo.</p>
+      ${tiles(list.sort((x, y) => (x.top?.b.now || 999) - (y.top?.b.now || 999)).map(({ k, a, top, n }) => { const d = top?.b.prev ? top.b.prev - top.b.now : 0; return tile({ key: k, img: a.i, size: 'mid', big: top ? `#${top.b.now}` : null, title: shortName(a.t), line: top ? `${top.c.name}${d > 0 ? `, lên ${d} bậc` : d < 0 ? `, xuống ${-d} bậc` : ''}` : 'Ngoài các bảng xếp hạng', at: `data-dt="watch|${esc(k)}"` }); }))}`;
   }
-  const repoOn = (set, k) => (set.has(k) ? ' · 🔔 có cảnh báo' : '');
+  DT.watch = async (k) => {
+    const a = await appOrNg(k), hs = await allHists(), [ads, pl, news, rv] = [await load('ads.json'), await load('playables.json'), await load('news.json'), await load('reviews.json')];
+    const per = D.meta.countries.map((c) => ({ c, b: hs[c.code] ? bestRanks(hs[c.code], k) : { now: 0, series: [] } })).filter((x) => x.b.series.some(Boolean));
+    const id = k.slice(k.indexOf(':') + 1), n = Math.min(30, hs.us?.dates.length || 0);
+    const myAds = (ads?.items || []).filter((x) => x.appId === id || (x.gameName || '').toLowerCase() === (a.t || '').toLowerCase());
+    const myNews = (news?.items || []).filter((x) => (x.games || []).some((g) => g.key === k)).slice(0, 3), r = rv?.games?.[k], dl = estDl(D.apps[k] || {});
+    return { key: k, img: a.i, title: a.t, sub: `${a.d || ''}, ${STORE_NAME[store(k)]}${(D.cache['config-watchlist.json'] || []).some((w) => w.key === k) ? ', có cảnh báo hằng ngày' : ''}`,
+      acts: `<button class="btn primary" ${D.apps[k] ? `data-app="${esc(k)}"` : `data-ng="${esc(k)}"`}>Số liệu đầy đủ</button>${compareBtn(k)}${watchBtn(k, a.t)}`,
+      body: `${kv([['Ước lượng lượt tải mỗi ngày', dl ? fmt(dl) : '–'], ['Quảng cáo đang chạy', myAds.filter((x) => x.active).length], ['Playable', (pl?.items || []).filter((x) => x.chart?.key === k).length], ['Điểm đánh giá mới', r ? `${r.avg}★` : '–']])}
+        ${per.length ? `<h3>Hạng tốt nhất hôm nay</h3>${rows(per.map(({ c, b }) => rowItem({ t: c.name, v: `${b.now ? `#${b.now}` : 'ngoài bảng'} ${b.now && b.prev ? move(b.prev - b.now) : ''}` })))}<h3>${n} ngày gần nhất</h3>${lineChart(per.slice(0, 4).map((x) => ({ name: x.c.name, vals: x.b.series.slice(-n) })), hs.us.dates.slice(-n), { h: 220 })}` : '<p>Game chưa có trong bảng xếp hạng nào.</p>'}
+        ${r?.ai?.summary ? `<h3>Người chơi nói gì</h3><p>${esc(r.ai.summary)}</p>` : ''}${myNews.length ? `<h3>Tin liên quan</h3>${rows(myNews.map((x) => rowItem({ at: `data-url="${esc(x.link)}"`, t: x.title, s: x.source })))}` : ''}` };
+  };
 
   /* ================= So sánh game ================= */
   async function vCompare() {
     const keys = (S.compare || []).slice(0, 3);
-    if (!keys.length) return '<div class="note">Chưa chọn game để so sánh. Mở một game và bấm <b>⇄ So sánh</b> (tối đa 3 game).</div>';
+    if (!keys.length) return '<div class="note">Chưa chọn game để so sánh. Mở một game và bấm <b>So sánh</b> (tối đa 3 game).</div>';
     const h = await hist(S.cc);
     const ads = await load('ads.json');
     const rv = await load('reviews.json');
@@ -1207,81 +1368,90 @@
 
   /* ================= Đánh giá người chơi ================= */
   const mechName = (k) => (D.cache['reports/latest.json']?.mechanics || []).find((m) => m.key === k)?.name || k;
+  const AD_PL = { TIKTOK: 'TikTok', FACEBOOK: 'Facebook', INSTAGRAM: 'Instagram', AUDIENCE_NETWORK: 'Audience Network', MESSENGER: 'Messenger', THREADS: 'Threads', GOOGLE: 'Google', APPSTORE_SEARCH_RESULTS: 'Kết quả tìm kiếm', APPSTORE_TODAY_TAB: 'Tab Today', APPSTORE_SEARCH_TAB: 'Tab tìm kiếm', APPSTORE_PRODUCT_PAGE: 'Trang sản phẩm' };
+  const adCard = (x) => shot({ key: x.game, img: x.thumb, title: x.gameName, line: `Chạy ${x.days} ngày${x.variants > 1 ? `, ${x.variants} bản` : ''}${x.active ? '' : ', đã dừng'}`, imAt: x.video ? `data-play="${esc(x.video)}"` : '', play: x.video ? 'Xem video' : '', at: `data-dt="ad|${esc(x.id)}"` });
+  DT.ad = async (id) => {
+    const d = await load('ads.json'), x = d.items.find((q) => q.id === id); if (!x) return null;
+    const k = `${x.store}:${x.appId}`;
+    return { key: x.game, img: D.apps[k]?.i || x.icon, title: x.gameName, sub: `${d.sources[x.source] || x.source}, ${x.page || ''}`,
+      acts: `${x.video ? `<button class="btn primary" data-play="${esc(x.video)}">Xem video</button>` : ''}${ext(x.libraryUrl, 'Mở thư viện quảng cáo')}<button class="btn" data-app="${esc(k)}">Số liệu của game</button><button class="btn" data-adgame="${esc(x.game)}">Mọi quảng cáo của game này</button>`,
+      body: `<div class="adfull">${x.thumb ? `<img src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : ''}<div>${x.title && x.title !== x.gameName ? `<h3>${esc(x.title)}</h3>` : ''}${x.body ? `<p>${esc(soft(x.body))}</p>` : ''}
+        ${kv([['Số ngày chạy', x.days], ['Số bản nhân', x.variants], ['Hạng hiển thị', x.imprRank ? `#${x.imprRank} trên ${x.imprTotal}` : '–'], ['Điểm', x.score], ['Tình trạng', x.active ? 'Đang chạy' : 'Đã dừng'], ['Định dạng', esc(x.format || '–')], ['Bắt đầu', dmy(x.startDate)], ['Lần cuối thấy', x.active ? 'hôm nay' : dmy(x.endDate)]])}
+        <p class="gd">Hiện ở: ${esc((x.platforms || []).map((p) => AD_PL[p] || p).join(', ') || 'không rõ')}.</p></div></div>` };
+  };
+  const topicName = (t) => t.name.charAt(0).toLowerCase() + t.name.slice(1);
+  const lowPct = (g) => { const t = g.dist.reduce((a, b) => a + b, 0) || 1; return Math.round(((g.dist[0] + g.dist[1]) / t) * 100); };
+  const topicBars = (list, good) => `<div class="bars${good ? ' good' : ''}">${list.map((t) => `<div><span>${esc(t.name)}</span><i style="width:${Math.max(2, Math.min(100, t.pct))}%"></i><b>${t.pct}%</b></div>`).join('')}</div>`;
   async function vReviews() {
     const d = await load('reviews.json');
-    await load('reports/latest.json');
-    if (!d || !Object.keys(d.games || {}).length) return '<div class="note">Chưa có dữ liệu đánh giá. Crawler phân tích review của game đúng hồ sơ (game đang theo dõi, game dẫn đầu cơ chế bạn ghim, game mới đang lên) sau mỗi lần chạy.</div>';
+    await load('reports/latest.json'); await load('newgames.json');
+    if (!d || !Object.keys(d.games || {}).length) return '<div class="note">Chưa có dữ liệu đánh giá. Hệ thống đọc review của game đúng hồ sơ sau mỗi lần cập nhật.</div>';
     const scope = S.rvScope || 'fit';
     const hasFit = Object.values(d.games).some((g) => g.fit !== undefined);
     const list = Object.values(d.games).filter((g) => !hasFit || scope === 'all' || g.fit).sort((a, b) => (b.nLow || 0) - (a.nLow || 0) || b.updated.localeCompare(a.updated));
-    const bar = (pct, cls = 'var(--down)') => `<div class="meter" style="width:120px;display:inline-block;vertical-align:middle"><i style="width:${Math.min(100, pct)}%;background:${cls}"></i></div>`;
-    const mechHtml = (d.mechs || []).length ? `<div class="section card"><h2 style="margin-top:0">Người chơi từng dòng game chê gì nhiều nhất</h2>
-      <p class="desc">Gộp review 1–2★ của các game cùng cơ chế. Lời chê lặp lại ở nhiều game = <b>điểm đau của cả dòng game</b>, cũng là chỗ game của bạn có thể làm khác để nổi bật.</p>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${d.mechs.map((m) => `<div class="card"><b>${esc(m.name)}</b> <span class="gd">· ${m.games.length} game · ${m.nLow} review thấp</span>
-        <table data-nosort style="margin-top:6px">${m.topics.map((t) => `<tr><td style="border:0;padding:3px 6px 3px 0">${esc(t.name)}</td><td style="border:0;padding:3px 0;white-space:nowrap">${bar(t.pct)} ${t.pct}%</td></tr>`).join('')}</table>
-        ${m.ideas.length ? `<div class="gd nw" style="margin-top:6px"><b>Nên làm khác</b></div><ul class="summary">${m.ideas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-        <div class="gd">Game: ${esc(m.games.join(', '))}</div></div>`).join('')}</div></div>` : '';
-    return `<details class="howto"><summary>Cách dùng trang này</summary><div>Đọc lý do người chơi <b>bỏ</b> các game cùng kiểu với game bạn định làm (quảng cáo dày, quá khó, hết màn…). Mỗi lời chê phổ biến là một điểm khác biệt bạn có thể thiết kế ngay từ prototype. Chỉ phân tích game đúng hồ sơ: game bạn theo dõi, game dẫn đầu cơ chế bạn ghim, game mới đang lên.</div></details>
-      <div class="filters">${hasFit ? seg('rvScope', [['fit', 'Đúng hồ sơ'], ['all', 'Tất cả (cả game cũ)']], 'Phạm vi') : ''}</div>
-      ${mechHtml}
-      <p class="desc muted">${list.length} game · làm mới mỗi 3 ngày · ${d.ai ? 'tóm tắt AI từ khoảng 100–150 review mới nhất' : 'thêm GEMINI_API_KEY để có tóm tắt AI'}.</p>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(380px,1fr))">${list.map((g) => {
-        const total = g.dist.reduce((a, b) => a + b, 0) || 1;
-        const L = (arr, cls = '') => [].concat(arr || []).map((x) => `<li class="${cls}">${esc(x)}</li>`).join('');
-        const lowPct = Math.round(((g.dist[0] + g.dist[1]) / total) * 100);
-        return `<div class="card"><div class="row" style="justify-content:space-between"><div class="gr" data-app="${esc(g.key)}" style="padding:0">${icon(D.apps[g.key]?.i, 'sm')}<div><div class="gt">${esc(g.title)}</div><div class="gd">${esc(g.why)}${(g.mechs || []).length ? ` · ${esc(g.mechs.map((k) => mechName(k)).join(', '))}` : ''} · ${g.count} review · ${dmy(g.updated)}</div></div></div><b style="font-size:18px">${g.avg}★</b></div>
-          <div class="gd" style="margin:6px 0">${lowPct}% review là 1–2★ ${bar(lowPct)}</div>
-          ${g.topics?.length ? `<div class="gd"><b>Lý do cho 1–2★</b></div><table data-nosort>${g.topics.map((t) => `<tr><td style="border:0;padding:2px 6px 2px 0">${esc(t.name)}</td><td style="border:0;padding:2px 0;white-space:nowrap">${bar(t.pct)} ${t.pct}% <span class="gd">(${t.n})</span></td></tr>`).join('')}</table>` : ''}
-          ${g.likes?.length ? `<div class="gd" style="margin-top:4px"><b>Được khen</b>: ${g.likes.map((t) => `${esc(t.name)} (${t.pct}%)`).join(' · ')}</div>` : ''}
-          ${g.ai ? `<p style="margin:8px 0 4px"><b>${esc(g.ai.summary || '')}</b></p>${(g.ai.opportunities || []).length ? `<div class="gd nw"><b>Game của bạn nên làm khác</b></div><ul class="summary">${L(g.ai.opportunities)}</ul>` : ''}
-            <details><summary class="gd">Thích / chê / muốn chi tiết</summary><div class="dash2"><div><div class="gd up"><b>Thích</b></div><ul class="summary">${L(g.ai.likes)}</ul></div><div><div class="gd down"><b>Chê</b></div><ul class="summary">${L(g.ai.dislikes)}</ul></div></div><div class="gd"><b>Người chơi muốn</b></div><ul class="summary">${L(g.ai.requests)}</ul></details>` : ''}
-          <details><summary class="gd">Trích review</summary><div class="gd"><b>Thấp</b></div><ul class="summary">${(g.low || []).map((x) => `<li>${x.s}★ ${esc(x.t)}</li>`).join('')}</ul><div class="gd"><b>Cao</b></div><ul class="summary">${(g.high || []).map((x) => `<li>${x.s}★ ${esc(x.t)}</li>`).join('')}</ul></details></div>`;
-      }).join('') || '<div class="empty">Chưa có game đúng hồ sơ nào được phân tích. Lần crawl tới sẽ có.</div>'}</div>`;
+    const L = lim('rv', 24);
+    const byTitle = {}; for (const [k, a] of Object.entries(D.apps)) byTitle[a.t] ??= a.i;
+    return `${hasFit ? `<div class="fbar">${seg('rvScope', [['fit', 'Đúng hồ sơ'], ['all', 'Tất cả']], 'Phạm vi')}</div>` : ''}
+      ${d.mechs?.length ? `<section class="section"><h2>Người chơi từng dòng game chê gì nhiều nhất</h2><p class="desc">Lời chê lặp lại ở nhiều game là chỗ game của bạn có thể làm khác.</p>
+        ${tiles(d.mechs.map((m, i) => tile({ key: m.key, size: i < 2 ? 'wide' : 'small', big: m.topics[0] ? `${m.topics[0].pct}%` : '', title: m.name.split(/ [(/]/)[0], line: m.topics[0] ? `chê ${topicName(m.topics[0])}` : '', icons: i < 2 ? m.games.map((t) => byTitle[t]).filter(Boolean) : null, at: `data-dt="rm|${esc(m.key)}"` })))}</section>` : ''}
+      <section class="section"><h2>Từng game</h2><p class="desc">${list.length} game. Số lớn là tỉ lệ đánh giá 1 đến 2 sao trong các đánh giá mới nhất.</p>
+        ${list.length ? tiles(list.slice(0, L).map((g) => tile({ key: g.key, img: D.apps[g.key]?.i || iconsOf([g.key])[0], size: 'mid', big: `${lowPct(g)}%`, title: shortName(g.title), line: g.topics?.length ? `Chê ${topicName(g.topics[0])}` : 'Chưa rõ lý do chê', at: `data-dt="rv|${esc(g.key)}"` }))) : '<div class="empty">Chưa có game đúng hồ sơ nào được phân tích.</div>'}${moreBtn('rv', list.length, L)}</section>`;
   }
+  const bullets = (t, arr, cls = '') => { const l = [].concat(arr || []).filter(Boolean); return l.length ? `<h3 class="${cls}">${t}</h3><ul class="summary">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; };
+  DT.rm = async (k) => { const m = (await load('reviews.json')).mechs.find((x) => x.key === k); return m && { key: k, title: m.name, sub: `${m.games.length} game, ${m.nLow} đánh giá 1 đến 2 sao`, acts: `<button class="btn primary" data-mech="${esc(k)}">Chi tiết cơ chế</button>`, body: `<h3>Lý do chê</h3>${topicBars(m.topics)}${bullets('Nên làm khác', m.ideas)}<h3>Game đã đọc</h3><p>${esc(m.games.join(', '))}.</p>` }; };
+  DT.rv = async (k) => {
+    const g = (await load('reviews.json')).games[k]; if (!g) return null; const A = g.ai || {};
+    const quote = (l) => (l || []).map((x) => `${x.s}★ ${x.t}`);
+    return { key: k, img: D.apps[k]?.i || iconsOf([k])[0], title: g.title, sub: `${String(g.avg).replace('.', ',')}★ từ ${g.count} đánh giá mới, đọc ngày ${dmy(g.updated)}`, acts: `<button class="btn primary" data-app="${esc(k)}">Số liệu của game</button>`,
+      body: `${A.summary ? `<p class="lead">${esc(A.summary)}</p>` : ''}${g.topics?.length ? `<h3>Lý do cho 1 đến 2 sao</h3>${topicBars(g.topics)}` : ''}${g.likes?.length ? `<h3>Được khen</h3>${topicBars(g.likes, true)}` : ''}
+        ${bullets('Game của bạn nên làm khác', A.opportunities)}<div class="dash2"><div>${bullets('Thích', A.likes)}</div><div>${bullets('Chê', A.dislikes)}</div></div>${bullets('Người chơi muốn', A.requests)}
+        <details class="fold"><summary>Trích đánh giá</summary>${bullets('Thấp', quote(g.low))}${bullets('Cao', quote(g.high))}</details>` };
+  };
+
 
   /* ================= Sổ ý tưởng ================= */
-  const IDEA_STATUS = [['idea', '💡 Ý tưởng'], ['proto', '🛠 Đang prototype'], ['test', '🧪 Đang test'], ['go', '🚀 Làm tiếp'], ['drop', '🗑 Bỏ']];
+  const IDEA_STATUS = [['idea', 'Ý tưởng'], ['proto', 'Đang prototype'], ['test', 'Đang test'], ['go', 'Làm tiếp'], ['drop', 'Bỏ']];
   function ideas() { try { return JSON.parse(localStorage.getItem('ct-ideas') || '[]'); } catch { return S._ideas || []; } }
   function saveIdeas(list) { S._ideas = list; try { localStorage.setItem('ct-ideas', JSON.stringify(list)); } catch { /* chỉ giữ trong phiên */ } }
   function addIdea(x) { const list = ideas(); list.unshift({ id: Date.now().toString(36), status: 'idea', created: new Date().toISOString().slice(0, 10), title: '', core: '', meta: '', notes: '', source: '', ...x }); saveIdeas(list); }
+  const IDEA_HUE = { idea: 48, proto: 194, test: 262, go: 150, drop: 14 };
   async function vIdeas() {
     const list = ideas();
     const f = S.ideaFilter || '';
     const shown = list.filter((x) => !f || x.status === f);
-    return `<div class="filters">${seg('ideaFilter', [['', `Tất cả (${list.length})`], ...IDEA_STATUS.map(([k, n]) => [k, `${n} (${list.filter((x) => x.status === k).length})`])], 'Trạng thái')}
-        <div class="field"><span>Dữ liệu</span><div class="row"><button class="btn" data-act="idea-new">+ Ý tưởng mới</button><button class="btn" data-act="idea-export">⬇ Xuất JSON</button><label class="btn" style="cursor:pointer">⬆ Nhập JSON<input type="file" accept=".json" id="idea-import" hidden></label></div></div></div>
-      <p class="desc muted">Lưu trên trình duyệt này. Thêm nhanh bằng nút "💡 Lưu vào sổ ý tưởng" trong Báo cáo và Chi tiết cơ chế. Nên xuất JSON định kỳ để sao lưu.</p>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(360px,1fr))">${shown.map((x) => `<div class="card idea" data-id="${esc(x.id)}">
-        <div class="row" style="justify-content:space-between"><input type="text" class="ititle" data-f="title" value="${esc(x.title)}" placeholder="Tên ý tưởng" style="flex:1;font-weight:600">
-          <select data-f="status">${IDEA_STATUS.map(([k, n]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-        <label class="field" style="margin-top:8px"><span>Core loop</span><textarea data-f="core" rows="2">${esc(x.core)}</textarea></label>
-        <label class="field"><span>Meta loop</span><textarea data-f="meta" rows="2">${esc(x.meta)}</textarea></label>
-        <label class="field"><span>Ghi chú / kết quả test</span><textarea data-f="notes" rows="3">${esc(x.notes)}</textarea></label>
-        <div class="row gd" style="justify-content:space-between;margin-top:6px"><span>${esc(x.source || '')} · tạo ${dmy(x.created)}</span><button class="btn" data-act="idea-del">Xoá</button></div></div>`).join('') || '<div class="empty">Chưa có ý tưởng.</div>'}</div>`;
+    return `<div class="fbar">${seg('ideaFilter', [['', `Tất cả (${list.length})`], ...IDEA_STATUS.map(([k, n]) => [k, `${n} (${list.filter((x) => x.status === k).length})`])], 'Trạng thái')}
+        <button class="btn primary" data-act="idea-new">Thêm ý tưởng</button><button class="btn" data-act="idea-export">Xuất file</button><label class="btn">Nhập file<input type="file" accept=".json" id="idea-import" hidden></label></div>
+      <p class="desc">Lưu trên trình duyệt này. Thêm nhanh bằng nút "Lưu vào sổ ý tưởng" ở trang Báo cáo và Cơ chế. Nên xuất file định kỳ để sao lưu.</p>
+      ${shown.length ? tiles(shown.map((x) => tile({ hue: IDEA_HUE[x.status] ?? 48, size: 'mid', label: IDEA_STATUS.find(([k]) => k === x.status)?.[1], title: x.title || 'Chưa đặt tên', line: x.core || x.notes, at: `data-dt="idea|${esc(x.id)}"` }))) : '<div class="empty">Chưa có ý tưởng.</div>'}`;
   }
+  DT.idea = async (id) => {
+    const x = ideas().find((q) => q.id === id); if (!x) return null;
+    const area = (k, n, r) => `<label class="field"><span>${n}</span><textarea data-f="${k}" rows="${r}">${esc(x[k])}</textarea></label>`;
+    return { title: x.title || 'Chưa đặt tên', sub: `${x.source ? `${x.source}, ` : ''}tạo ${dmy(x.created)}`, hue: IDEA_HUE[x.status] ?? 48,
+      body: `<div class="idea" data-id="${esc(id)}"><div class="row"><label class="field" style="flex:1"><span>Tên ý tưởng</span><input type="text" data-f="title" value="${esc(x.title)}"></label><label class="field"><span>Trạng thái</span><select data-f="status">${IDEA_STATUS.map(([k, n]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+        ${area('core', 'Core loop', 3)}${area('meta', 'Meta loop', 3)}${area('notes', 'Ghi chú và kết quả test', 7)}<div class="row" style="margin-top:14px"><button class="btn primary" data-act="close">Xong</button><button class="btn" data-act="idea-del">Xoá ý tưởng này</button></div></div>` };
+  };
 
   /* ================= Tình trạng nguồn ================= */
   async function vHealth() {
     const d = await load('health.json');
     if (!d) return '<div class="note">Chưa có dữ liệu tình trạng nguồn.</div>';
-    const by = { error: [], partial: [], blocked: [], ok: [] }; for (const x of d.items) by[srcState(x)].push(x);
+    const st = { error: [8, 'Đang lỗi'], blocked: [48, 'Cần bạn xử lý'], partial: [32, 'Lấy thiếu'] };
     const f = D.meta.features || {};
     const off = [['AI (Gemini hoặc Anthropic)', f.ai], ['Video YouTube', f.videos], ['Telegram', f.telegram], ['Email', f.email]].filter(([, on]) => !on).map(([n]) => n);
-    const act = (x) => x.action || (srcState(x) === 'blocked' ? { text: 'Xác minh danh tính tài khoản Facebook tạo token', url: 'https://www.facebook.com/ID' } : null);
-    const item = (x) => { const a = act(x); return `<li><div class="row" style="justify-content:space-between"><b>${esc(x.name)}</b><span class="gd">${esc(x.group)}</span></div>
-      ${srcState(x) === 'error' && x.failDays > 1 ? `<div class="down">Lỗi ${x.failDays} ngày liền${x.lastOk ? `, lần tốt gần nhất ${dmy(x.lastOk)}` : ''}</div>` : ''}
-      ${srcState(x) === 'blocked' ? '<div>Meta chỉ mở dữ liệu quảng cáo cho tài khoản đã xác minh danh tính. Nguồn này đang được ẩn khỏi trang Quảng cáo và sẽ tự bật lại khi dùng được.</div>' : `<div class="gd">${esc(x.error || '')}</div>`}
-      ${a ? `<a class="btn" style="margin-top:6px" target="_blank" rel="noopener" href="${esc(a.url)}">${esc(a.text)}</a>` : ''}</li>`; };
-    const block = (k, t, p) => (by[k].length ? `<section class="block"><h2>${t} <span class="gd">${by[k].length}</span></h2><p class="gd">${p}</p><ul class="linklist card">${by[k].map(item).join('')}</ul></section>` : '');
-    const groups = [...new Set(by.ok.map((x) => x.group))];
-    return `<p class="desc muted">Cập nhật ${dmy(d.updated)}.</p>
-      ${!by.error.length && !by.partial.length ? '<div class="note">Các nguồn đang bật đều chạy tốt.</div>' : ''}
-      ${block('error', 'Đang lỗi', 'Không lấy được dữ liệu ở lần chạy gần nhất.')}
-      ${block('partial', 'Lấy thiếu', 'Có dữ liệu nhưng chưa đủ; phần thiếu dùng số liệu lần trước.')}
-      ${block('blocked', 'Cần bạn xử lý', 'Hệ thống không tự sửa được.')}
-      <section class="block"><h2>Đang chạy tốt <span class="gd">${by.ok.length}</span></h2><div class="tscroll"><table><thead><tr><th>Nhóm</th><th>Nguồn</th><th class="num">Số mục</th></tr></thead><tbody>${groups.map((g) => by.ok.filter((x) => x.group === g).map((x) => `<tr><td class="gd">${esc(g)}</td><td>${esc(x.name)}</td><td class="num">${x.count != null ? fmt(x.count) : ''}</td></tr>`).join('')).join('')}</tbody></table></div></section>
-      ${off.length ? `<p class="gd">Tính năng chưa bật (cần khoá riêng, xem README): ${off.join(', ')}.</p>` : ''}`;
+    const need = d.items.filter((x) => st[srcState(x)]).sort((a, b) => Object.keys(st).indexOf(srcState(a)) - Object.keys(st).indexOf(srcState(b)));
+    const ok = d.items.filter((x) => srcState(x) === 'ok');
+    const say = (x) => (srcState(x) === 'blocked' ? 'Hệ thống không tự sửa được' : x.failDays > 1 ? `Lỗi ${x.failDays} ngày liền` : srcState(x) === 'partial' ? 'Phần thiếu dùng số liệu lần trước' : 'Lần chạy gần nhất không lấy được');
+    return `<p class="desc">Cập nhật ${dmy(d.updated)}.${off.length ? ` Chưa bật: ${esc(off.join(', '))} (cần khoá riêng, xem README).` : ''}</p>
+      ${tiles([...need.map((x) => tile({ hue: st[srcState(x)][0], size: 'mid', label: st[srcState(x)][1], title: x.name, line: say(x), at: `data-dt="src|${esc(x.name)}"` })), tile({ hue: 150, size: 'mid', big: ok.length, title: 'nguồn chạy tốt', line: need.length ? '' : 'Không có nguồn nào lỗi' })])}
+      <section class="section" style="margin-top:40px"><h2>Đang chạy tốt</h2>${rows(ok.map((x) => rowItem({ at: `data-dt="src|${esc(x.name)}"`, t: x.name, s: x.group, v: x.count != null ? fmt(x.count) : '' })))}</section>`;
   }
+  DT.src = async (n) => {
+    const x = (await load('health.json')).items.find((q) => q.name === n); if (!x) return null; const s = srcState(x);
+    const a = x.action || (s === 'blocked' ? { text: 'Xác minh danh tính tài khoản Facebook tạo token', url: 'https://www.facebook.com/ID' } : null);
+    return { title: x.name, sub: x.group, hue: { error: 8, blocked: 48, partial: 32, ok: 150 }[s], acts: a ? ext(a.url, a.text, 'primary') : '',
+      body: `${kv([['Tình trạng', { error: 'Đang lỗi', blocked: 'Bị chặn', partial: 'Lấy thiếu', ok: 'Chạy tốt' }[s]], ['Số mục', x.count != null ? fmt(x.count) : '–'], ['Lần tốt gần nhất', dmy(x.lastOk)], ['Số ngày lỗi liền', x.failDays || 0]])}${s === 'blocked' ? '<p>Meta chỉ mở dữ liệu quảng cáo cho tài khoản đã xác minh danh tính. Nguồn này đang được ẩn khỏi trang Quảng cáo và tự bật lại khi dùng được.</p>' : ''}${x.error ? `<h3>Thông báo kỹ thuật</h3><p class="gd mono">${esc(x.error)}</p>` : ''}` };
+  };
 
   /* ================= Theo dõi nhà phát hành ================= */
   function followBtn(st, devId, name) {
@@ -1290,7 +1460,7 @@
     const on = pubs.some((p) => p.store === st && String(p.devId) === String(devId));
     if (!D.meta.repo) return `<span class="gd" title="Thêm vào config/publishers.json">${on ? '✓ Đang theo dõi NPH' : 'NPH: ' + esc(devId)}</span>`;
     const title = `[${on ? 'unfollow' : 'follow'}] ${st}:${devId}${on ? '' : ' | ' + (name || devId)}`;
-    return `<a class="btn" target="_blank" rel="noopener" title="Mở issue trên GitHub; workflow sẽ tự cập nhật danh sách theo dõi" href="https://github.com/${esc(D.meta.repo)}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent('Tạo tự động từ Chart Tracker. Bấm "Submit new issue" để ' + (on ? 'bỏ theo dõi' : 'theo dõi') + ' nhà phát hành này.')}">${on ? '✓ Đang theo dõi · Bỏ' : '+ Theo dõi nhà phát hành'}</a>`;
+    return `<a class="btn" target="_blank" rel="noopener" title="Mở issue trên GitHub; workflow sẽ tự cập nhật danh sách theo dõi" href="https://github.com/${esc(D.meta.repo)}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent('Tạo tự động từ Chart Tracker. Bấm "Submit new issue" để ' + (on ? 'bỏ theo dõi' : 'theo dõi') + ' nhà phát hành này.')}">${on ? 'Bỏ theo dõi nhà phát hành' : 'Theo dõi nhà phát hành'}</a>`;
   }
 
   /* ================= Chi tiết game ================= */
@@ -1303,29 +1473,22 @@
     if (!x) return;
     const st = k.split(':')[0], id = k.slice(st.length + 1);
     const url = storeUrl(k, x.rc || 'us');
-    $('#modal-body').innerHTML = `<div class="row" style="gap:14px">${icon(x.icon)}<div><h2 style="margin:0;font-size:18px">${esc(x.title)}</h2><div class="gd">${esc(x.dev || x.seed || '')} · ${STORE_NAME[st]}</div></div>
-      <div style="margin-left:auto" class="row"><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Mở trên store ↗</a>
-      <a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(x.title + ' gameplay')}">▶ Gameplay</a>${followBtn(st, x.devId, x.dev)}${watchBtn(k, x.title)}${compareBtn(k)}</div></div>
-      <div class="kv"><div><b>${dmy(x.rel || x.released)}</b><span>Ngày phát hành</span></div><div><b>${x.installs ? '≈' + fmt(x.installs) : '–'}</b><span>Lượt cài</span></div>
-      <div><b>${fmt(x.ratings)}</b><span>Đánh giá</span></div><div><b>${x.score ? x.score.toFixed(2) + '★' : '–'}</b><span>Rating (${esc(ccName(x.rc || 'us'))})</span></div>
-      <div><b>${x.momentum ?? '–'}</b><span>Đà tăng (phân vị)</span></div><div><b>${esc(x.foundBy || 'NPH theo dõi')}</b><span>Tìm thấy qua</span></div></div>
-      <p class="gd">Game này chưa vào bảng xếp hạng nào nên chưa có biểu đồ hạng.</p>`;
-    $('#modal').hidden = false;
+    showModal(detail({ key: k, img: x.icon, title: x.title, sub: [x.dev || x.seed, STORE_NAME[st]].filter(Boolean).join(', '),
+      acts: `${ext(url, 'Mở trên store', 'primary')}${ext(ytUrl(x.title + ' gameplay'), 'Xem gameplay')}${followBtn(st, x.devId, x.dev)}${watchBtn(k, x.title)}${compareBtn(k)}`,
+      body: `${kv([['Ngày phát hành', dmy(x.rel || x.released)], [st === 'gplay' ? 'Lượt cài mỗi ngày' : 'Đánh giá mỗi ngày', fmt(st === 'gplay' ? x.installsPerDay : x.ratingsPerDay)], ['Tổng lượt cài', x.installs ? fmt(x.installs) + '+' : '–'], ['Số đánh giá', fmt(x.ratings)], [`Rating (${ccName(x.rc || 'us')})`, x.score ? x.score.toFixed(2) + '★' : '–'], ['Đà tăng, thang 100', x.momentum ?? '–']])}
+        ${x.momentum != null ? `<p>Tăng nhanh hơn ${x.momentum}% game mới trên cùng store.${x.foundBy ? ` Tìm thấy qua từ khoá "${esc(x.foundBy)}".` : ''}</p>` : ''}<p class="gd">Game này chưa vào bảng xếp hạng nào nên chưa có biểu đồ hạng.</p>` }));
   }
   function openPlayable(url, land) {
-    $('#modal-body').innerHTML = `<div class="pl-frame-wrap"><div class="row" style="justify-content:center;margin-bottom:10px">
-      <button class="btn" data-act="rotate">⟳ Xoay ngang/dọc</button><button class="btn" data-act="replay">↺ Chơi lại</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Mở tab mới ↗</a></div>
-      <div class="phone ${land ? 'land' : ''}" id="phone"><iframe id="plframe" src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-popups" allow="autoplay; fullscreen"></iframe></div></div>`;
-    $('#modal').hidden = false;
+    showModal('<div class="db media">' + (`<div class="pl-frame-wrap"><div class="row" style="justify-content:center;margin-bottom:10px">
+      <button class="btn" data-act="rotate">Xoay ngang/dọc</button><button class="btn" data-act="replay">Chơi lại</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Mở tab mới</a></div>
+      <div class="phone ${land ? 'land' : ''}" id="phone"><iframe id="plframe" src="${esc(url)}" sandbox="allow-scripts allow-same-origin allow-popups" allow="autoplay; fullscreen"></iframe></div></div>`) + '</div>');
   }
   function openMedia(url) {
     const yt = url.match(/(?:v=|youtu\.be\/)([\w-]{11})/);
-    $('#modal-body').innerHTML = yt ? `<div style="aspect-ratio:16/9"><iframe width="100%" height="100%" style="border:0;border-radius:10px" src="https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`
-      : `<video src="${esc(url)}" controls autoplay style="width:100%;max-height:75vh;border-radius:10px;background:#000"></video>`;
-    $('#modal').hidden = false;
+    showModal('<div class="db media">' + (yt ? `<div style="aspect-ratio:16/9"><iframe width="100%" height="100%" style="border:0;border-radius:10px" src="https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`
+      : `<video src="${esc(url)}" controls autoplay style="width:100%;max-height:75vh;border-radius:10px;background:#000"></video>`) + '</div>');
   }
 
-  const ADSRC = { meta: 'Meta', tiktok: 'TikTok', apple: 'App Store', google: 'Google' };
   async function openApp(k) {
     await load('publishers.json');
     const a = D.apps[k] || {};
@@ -1342,40 +1505,19 @@
     const mom = momentum(a);
     const g = genreCtx(h)(k);
     const st = a.st || [];
-    const statSeries = st.length > 1 ? `<h3 style="font-size:14px;margin:18px 0 4px">Số đánh giá</h3>${lineChart([{ name: 'Đánh giá', vals: st.map((s) => s[2] || 0) }], st.map((s) => s[0]), { h: 160, invert: false })}` : '';
-    $('#modal-body').innerHTML = `
-      <div class="row" style="gap:14px">${icon(a.i)}<div><h2 style="margin:0;font-size:18px">${esc(a.t)}</h2><div class="gd">${esc(a.d || '')} · ${STORE_NAME[store(k)]} ${g ? `<span class="tag">${esc(window.GENRE_NAME[g])}</span>` : ''}</div></div>
-        <div style="margin-left:auto" class="row"><a class="btn" target="_blank" rel="noopener" href="${esc(storeUrl(k, ratingCc(a)))}">Mở trên store ↗</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((a.t || '') + ' gameplay')}">▶ Gameplay</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(a.t || '')}&search_type=keyword_unordered">Meta Ads ↗</a>
-        ${followBtn(store(k), a.di, a.d)}${watchBtn(k, a.t)}${compareBtn(k)}</div></div>
-      <div class="row" style="margin-top:10px;gap:6px"><span class="gd">Tra quảng cáo:</span>
-        <a class="btn" target="_blank" rel="noopener" href="https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en?period=30&region=US" title="Gõ tên game vào ô tìm kiếm của trang">TikTok Top Ads ↗</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://library.tiktok.com/ads" title="Thư viện quảng cáo TikTok (EU)">TikTok Ad Library ↗</a>
-        ${adv ? `<a class="btn" target="_blank" rel="noopener" href="${esc(adv)}">Google Ads ↗</a>` : ''}
-        <a class="btn" target="_blank" rel="noopener" href="https://adrepository.apple.com/" title="Gõ tên game hoặc nhà phát hành">Apple Ads ↗</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://app.sensortower.com/overview/${encodeURIComponent(k.slice(k.indexOf(':') + 1))}?country=US">Sensor Tower ↗</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://appgrowing.net/" title="Gõ tên game vào ô tìm kiếm của trang">AppGrowing ↗</a></div>
-      ${myAds.length ? `<h3 style="font-size:14px;margin:16px 0 6px">Quảng cáo đã thu thập (${myAds.length}) <a href="#/ads" data-adgame="${esc(myAds[0].game)}" class="gd">xem tất cả →</a></h3>
-        <div class="grid ads" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">${myAds.slice(0, 8).map((x) => `<div class="card ad"><div class="ad-media" ${x.video ? `data-play="${esc(x.video)}"` : ''}>${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : `<div class="ad-text">${esc(x.format)}</div>`}${x.video ? '<span class="play">▶</span>' : ''}</div>
-          <div class="b gd">${esc(ADSRC[x.source] || x.source)} · ${x.days} ngày · điểm ${x.score}<br>${x.active ? '🟢 đang chạy' : '⏹ đã dừng'} · <a target="_blank" rel="noopener" href="${esc(x.libraryUrl)}">↗</a></div></div>`).join('')}</div>` : ''}
-      <div class="kv">
-        <div><b>${dmy(a.rel)}</b><span>Ngày phát hành</span></div>
-        <div title="Google Play chỉ hiện mốc làm tròn (vd 1M+); đây là số chi tiết trong mã trang"><b>${a.inst ? '≈' + fmt(a.inst) : '–'}</b><span>Lượt cài${a.inst && a.upd ? ` (${dmy(a.upd)})` : ''}</span></div>
-        <div><b>${fmt(a.rv)}</b><span>Số đánh giá</span></div>
-        <div title="Mỗi nước có rating riêng, nên có thể khác trang store bạn đang xem"><b>${a.sc ? a.sc.toFixed(2) + '★' : '–'}</b><span>Rating (${esc(ccName(ratingCc(a)))})</span></div>
-        <div><b>${mom != null ? '+' + fmt(mom) : '–'}</b><span>Đánh giá mới/ngày</span></div>
-        <div><b>${estDl(a) ? '≈' + fmt(estDl(a)) : '–'}</b><span>Lượt tải/ngày (ước lượng thô)</span></div>
-        <div><b>${dmy(a.first)}</b><span>Lần đầu thấy trong bảng</span></div>
-      </div>
-      <h3 style="font-size:14px;margin:8px 0 4px">Hạng ${W} ngày gần nhất – ${esc(D.meta.countries.find((c) => c.code === S.cc)?.name)}</h3>
-      ${series.length ? lineChart(series, h.dates.slice(w0)) + (series.length > 4 ? `<p class="gd">Đang vẽ 4 bảng có hạng tốt nhất. Các bảng khác: ${series.slice(4).map((x) => `${esc(x.name)} ${x.vals.at(-1) ? '#' + x.vals.at(-1) : '(đã rời bảng)'}`).join('; ')}.</p>` : '') : '<div class="empty">Không xuất hiện trong bảng nào của quốc gia này.</div>'}
-      ${statSeries}`;
-    $('#modal').hidden = false;
+    const statSeries = st.length > 1 ? `<h3>Số đánh giá theo ngày</h3>${lineChart([{ name: 'Đánh giá', vals: st.map((s) => s[2] || 0) }], st.map((s) => s[0]), { h: 160, invert: false })}` : '';
+    const nowR = series.map((x) => x.vals.at(-1)).filter(Boolean), top = nowR.length ? Math.min(...nowR) : 0;
+    showModal(detail({ key: k, img: a.i, title: a.t || k, sub: [a.d, STORE_NAME[store(k)], g && window.GENRE_NAME[g]].filter(Boolean).join(', '),
+      acts: `${ext(storeUrl(k, ratingCc(a)), 'Mở trên store', 'primary')}${ext(ytUrl((a.t || '') + ' gameplay'), 'Xem gameplay')}${watchBtn(k, a.t)}${compareBtn(k)}${followBtn(store(k), a.di, a.d)}`,
+      body: `${kv([[`Hạng tốt nhất, ${ccName(S.cc)}`, top ? `#${top}` : 'ngoài bảng'], ['Ước lượng lượt tải mỗi ngày', estDl(a) ? fmt(estDl(a)) : '–'], [`Rating (${ccName(ratingCc(a))})`, a.sc ? a.sc.toFixed(2) + '★' : '–'], [`Tổng lượt cài${a.inst && a.upd ? `, ${dmy(a.upd)}` : ''}`, a.inst ? fmt(a.inst) : '–'], ['Số đánh giá', fmt(a.rv)], ['Đánh giá mới mỗi ngày', mom != null ? '+' + fmt(mom) : '–'], ['Ngày phát hành', dmy(a.rel)], ['Thấy lần đầu trong bảng', dmy(a.first)]])}
+      <h3>Hạng ${W} ngày gần nhất, ${esc(ccName(S.cc))}</h3>
+      ${series.length ? lineChart(series, h.dates.slice(w0)) + (series.length > 4 ? `<p class="gd">Đang vẽ 4 bảng có hạng tốt nhất. Các bảng khác: ${series.slice(4).map((x) => `${esc(soft(x.name))} ${x.vals.at(-1) ? '#' + x.vals.at(-1) : '(đã rời bảng)'}`).join('; ')}.</p>` : '') : '<p>Không xuất hiện trong bảng nào của nước này.</p>'}
+      ${myAds.length ? `<h3>Quảng cáo đã thu thập (${myAds.length})</h3><div class="shots-g sm">${myAds.slice(0, 6).map(adCard).join('')}</div>${myAds.length > 6 ? `<button class="btn" style="margin-top:12px" data-adgame="${esc(myAds[0].game)}">Xem tất cả quảng cáo</button>` : ''}` : ''}
+      ${statSeries}
+      <details class="fold"><summary>Tra thêm ở trang khác</summary><div class="row">${ext(`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(a.t || '')}&search_type=keyword_unordered`, 'Meta Ads')}${ext('https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en?period=30&region=US', 'TikTok Top Ads')}${ext('https://library.tiktok.com/ads', 'TikTok Ad Library')}${ext(adv, 'Google Ads')}${ext('https://adrepository.apple.com/', 'Apple Ads')}${ext(`https://app.sensortower.com/overview/${encodeURIComponent(k.slice(k.indexOf(':') + 1))}?country=US`, 'Sensor Tower')}${ext('https://appgrowing.net/', 'AppGrowing')}</div></details>` }));
   }
   function openVideo(id) {
-    $('#modal-body').innerHTML = `<div style="aspect-ratio:16/9"><iframe width="100%" height="100%" style="border:0;border-radius:10px" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`;
-    $('#modal').hidden = false;
+    showModal('<div class="db media">' + (`<div style="aspect-ratio:16/9"><iframe width="100%" height="100%" style="border:0;border-radius:10px" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`) + '</div>');
   }
 
   /* ================= Render & sự kiện ================= */
@@ -1385,7 +1527,7 @@
     const id = ++renderId;
     renderTabs();
     const html = await VIEWS[S.tab]().catch((e) => { console.error(e); return `<div class="empty">Lỗi hiển thị: ${esc(e.message)}</div>`; });
-    if (id === renderId) { $('#main').innerHTML = html; reapplySorts(); }
+    if (id === renderId) { $('#main').innerHTML = html; paintAll($('#main')); reapplySorts(); }
   }
 
   /* ===== Bấm tiêu đề cột để sắp xếp mọi bảng (bấm lần 2 để đảo chiều) ===== */
@@ -1476,11 +1618,12 @@
     t = setTimeout(async () => { onChange(el); await new Promise((r) => setTimeout(r, 30)); const n = document.querySelector(`input[data-k="${el.dataset.k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 300);
   });
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame], [data-pin], [data-watch], [data-cmp], [data-idea], [data-mech], [data-plike], [data-phide], [data-gm]');
-    if (!b) { if (e.target.id === 'modal') $('#modal').hidden = true; return; }
-    if (b.dataset.act === 'close') { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; PF = null; return; }
+    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame], [data-pin], [data-watch], [data-cmp], [data-idea], [data-mech], [data-plike], [data-phide], [data-gm], [data-dt], [data-url]');
+    if (!b) { if (e.target.id === 'modal') closeModal(); return; }
+    if (e.target.closest('a[href], label, input, select, textarea') && !e.target.closest('a[href="#"]') && b.matches('[role=button]')) return; // liên kết nằm trong thẻ
+    if (b.dataset.act === 'close') { const idea = !!$('#modal-body .idea'); closeModal(); if (idea) render(); return; }
+    if (b.dataset.url) { if (b.dataset.url.startsWith('#')) location.hash = b.dataset.url; else window.open(b.dataset.url, '_blank', 'noopener'); return; }
     if (b.dataset.act === 'fopen') { S.fopen = !S.fopen; save(); render(); return; }
-    if (b.dataset.act === 'menu') { document.body.classList.toggle('menu-open'); return; }
     if (b.dataset.act === 'settings') { openSettings(); return; }
     if (b.dataset.act === 'pf-save-local') { applyLocal(); $('#modal').hidden = true; PF = null; render(); return; }
     if (b.dataset.act === 'pf-reset') { setP('prof', S.prof?.on === false ? { on: false } : null); S.rep.pinsTouched = false; S.rep.pins = repoProf().pins; save(); $('#modal').hidden = true; PF = null; render(); return; }
@@ -1496,24 +1639,25 @@
     if (b.dataset.ng) { e.preventDefault(); openNg(b.dataset.ng); return; }
     if (b.dataset.watch) { e.preventDefault(); const k = b.dataset.watch; const l = new Set(S.watchLocal || []); l.has(k) ? l.delete(k) : l.add(k); setP('watchLocal', [...l]); if ($('#modal').hidden) render(); else b.outerHTML = watchBtn(k, D.apps[k]?.t); return; }
     if (b.dataset.cmp) { e.preventDefault(); const k = b.dataset.cmp; let l = (S.compare || []).filter((x) => x !== k); if (l.length === (S.compare || []).length) l = [...l, k].slice(-3); setP('compare', l); if ($('#modal').hidden) render(); else b.outerHTML = compareBtn(k); return; }
-    if (b.dataset.idea) { e.preventDefault(); try { addIdea(JSON.parse(b.dataset.idea)); b.textContent = '✓ Đã lưu vào sổ ý tưởng'; } catch { /* bỏ qua */ } return; }
-    if (b.dataset.mech) { e.preventDefault(); setP('mech', b.dataset.mech); if (S.tab === 'mechs') { render(); window.scrollTo(0, 0); } else location.hash = '#/mechs'; return; }
+    if (b.dataset.idea) { e.preventDefault(); try { addIdea(JSON.parse(b.dataset.idea)); b.textContent = 'Đã lưu vào sổ ý tưởng'; } catch { /* bỏ qua */ } return; }
+    if (b.dataset.mech) { e.preventDefault(); closeModal(); setP('mech', b.dataset.mech); if (S.tab === 'mechs') { render(); window.scrollTo(0, 0); } else location.hash = '#/mechs'; return; }
     if (b.dataset.plike || b.dataset.phide) { const f = b.dataset.plike ? 'likes' : 'hides'; const k = b.dataset.plike || b.dataset.phide; const p = prof(); const l = new Set(p[f]); l.has(k) ? l.delete(k) : l.add(k); setP('prof', { ...p, [f]: [...l] }); render(); return; }
     if (b.dataset.act === 'theme') { const order = ['auto', 'light', 'dark']; setP('theme', order[(order.indexOf(S.theme || 'auto') + 1) % 3]); applyTheme(); return; }
-    if (b.dataset.act === 'idea-new') { addIdea({ title: 'Ý tưởng mới' }); render(); return; }
-    if (b.dataset.act === 'idea-del') { const id = b.closest('.idea')?.dataset.id; if (id) { saveIdeas(ideas().filter((x) => x.id !== id)); render(); } return; }
+    if (b.dataset.act === 'idea-new') { addIdea({ title: 'Ý tưởng mới' }); render(); openDt(`idea|${ideas()[0].id}`); return; }
+    if (b.dataset.act === 'idea-del') { const id = b.closest('.idea')?.dataset.id; if (id) { saveIdeas(ideas().filter((x) => x.id !== id)); closeModal(); render(); } return; }
     if (b.dataset.act === 'idea-export') { const blob = new Blob([JSON.stringify(ideas(), null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'chart-tracker-y-tuong.json'; a.click(); return; }
-    if (b.dataset.adgame) { setP('ads.game', b.dataset.adgame); $('#modal').hidden = true; if (S.tab === 'ads') render(); return; }
+    if (b.dataset.adgame) { setP('ads.game', b.dataset.adgame); closeModal(); if (S.tab === 'ads') render(); else location.hash = '#/ads'; return; }
     if (b.dataset.play) { openMedia(b.dataset.play); return; }
     if (b.dataset.mp4) { e.preventDefault(); openMedia(b.dataset.mp4); return; }
     if (b.dataset.playable) { openPlayable(b.dataset.playable, b.dataset.land === '1'); return; }
     if (b.dataset.more) { more[b.dataset.more] = (more[b.dataset.more] || 0) + 60 + (lim(b.dataset.more, 0)); render(); return; }
     if (b.dataset.app) { e.preventDefault(); openApp(b.dataset.app); return; }
+    if (b.dataset.dt) { openDt(b.dataset.dt); return; }
     if (b.dataset.vid) { openVideo(b.dataset.vid); return; }
     if (b.dataset.toggle) { const r = document.getElementById(b.dataset.toggle); if (r) r.hidden = !r.hidden; return; }
     if (b.dataset.i != null) { setP(b.dataset.k, OPTS[b.dataset.k][+b.dataset.i][0]); }
     else if (b.dataset.v != null) { setP(b.dataset.k, b.dataset.v); if (b.dataset.k === 'g1') setP('g2', ''); }
-    if (b.dataset.gm) { const [g1, g2] = b.dataset.gm.split('|'); setP('g1', g1 || 'all'); setP('g2', g2 || ''); location.hash = '#/' + (b.dataset.go || 'chart'); return; }
+    if (b.dataset.gm) { closeModal(); const [g1, g2] = b.dataset.gm.split('|'); setP('g1', g1 || 'all'); setP('g2', g2 || ''); location.hash = '#/' + (b.dataset.go || 'chart'); return; }
     Object.keys(more).forEach((m) => delete more[m]);
     render();
   });
@@ -1536,8 +1680,9 @@
     }, 200);
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.gsearch')) { const b = $('#gresults'); if (b) b.hidden = true; } }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; } });
-  window.addEventListener('hashchange', () => { const raw = location.hash.replace('#/', ''), tab = ALIAS[raw] || raw; if (VIEWS[tab]) { S.tab = tab; save(); render(); window.scrollTo(0, 0); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const idea = !!$('#modal-body .idea'); closeModal(); if (idea) render(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button]')) { e.preventDefault(); e.target.click(); } });
+  window.addEventListener('hashchange', () => { const raw = location.hash.replace('#/', ''), tab = ALIAS[raw] || raw; if (VIEWS[tab]) { if (tab !== S.tab) closeModal(); S.tab = tab; save(); render(); window.scrollTo(0, 0); } });
 
   function applyTheme() { document.documentElement.dataset.theme = S.theme || 'auto'; const b = document.querySelector('[data-act=theme]'); if (b) b.textContent = 'Giao diện: ' + { auto: 'theo máy', light: 'sáng', dark: 'tối' }[S.theme || 'auto']; }
   function bootError(e) {
@@ -1560,8 +1705,8 @@
     await load('reports/latest.json');
     await load('config-profile.json');
     if (!S.rep.pinsTouched) S.rep.pins = repoProf().pins;
-    for (const a of Object.values(D.apps)) if (a.li) a.i = 'data/' + a.li;
-    const ngd = await load('newgames.json'); for (const x of ngd?.items || []) if (x.li) x.icon = 'data/' + x.li;
+    for (const a of Object.values(D.apps)) if (a.li) { BIG['data/' + a.li] = a.i; a.i = 'data/' + a.li; }
+    const ngd = await load('newgames.json'); for (const x of ngd?.items || []) if (x.li) { BIG['data/' + x.li] = x.icon; x.icon = 'data/' + x.li; }
     const pbd = await load('publishers.json'); for (const x of pbd?.newApps || []) if (x.li) x.icon = 'data/' + x.li;
     const pld = await load('playables.json'); for (const x of pld?.items || []) if (!x.thumb && x.shot) x.thumb = 'data/' + x.shot;
     await load('config-watchlist.json'); await load('health.json');
