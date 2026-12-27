@@ -123,6 +123,10 @@ button.btn, a.btn, label.btn { font: inherit; font-size: 15px; font-weight: 600;
 .section > h2 + .desc { margin-top: -8px; }
 .desc { color: var(--muted); margin-bottom: 16px; max-width: 80ch; } .muted, .gd { color: var(--muted); font-size: 14.5px; }
 .note { background: hsl(48 88% 66%); color: var(--ink); border-radius: 20px; padding: 16px 20px; margin-bottom: 18px; } .note code, code { font-size: 14px; }
+.ltr { display: grid; place-items: center; font-weight: 700; font-size: 20px; background: color-mix(in srgb, currentColor 16%, transparent); }
+.art.ltr { font-size: 64px; } .icon.lg.ltr { font-size: 48px; }
+.tile.shot .im .ic { position: absolute; inset: 0; margin: auto; width: auto; height: min(88px, 66%); aspect-ratio: 1; border-radius: 24%; font-size: 32px; }
+@media (max-width: 600px) { .tile.shot .im:has(.play) .ic { margin: auto 14px auto auto; } }
 .icon { width: 48px; height: 48px; border-radius: 24%; object-fit: cover; flex: none; } .icon.sm { width: 38px; height: 38px; } .icon.lg { width: 104px; height: 104px; box-shadow: 0 14px 30px rgba(0, 0, 0, .22); }
 .gt { font-weight: 600; } .up { color: var(--up); } .down { color: var(--down); } .nw { color: var(--new); } .warn { color: var(--warn); }
 .tag { display: inline-block; font-size: 14px; font-weight: 500; padding: 4px 11px; border-radius: 10px; background: var(--card); margin: 2px 4px 2px 0; } td .tag { background: var(--raise); white-space: nowrap; }
