@@ -16,8 +16,9 @@ export const STORES = [
 export const CATEGORIES = [
   { key: 'all', name: 'Tất cả game', gplay: 'GAME', ios: 6014 },
   { key: 'puzzle', name: 'Puzzle', gplay: 'GAME_PUZZLE', ios: 7012 },
-  { key: 'casual', name: 'Casual', gplay: 'GAME_CASUAL', ios: null },
-  { key: 'arcade', name: 'Arcade', gplay: 'GAME_ARCADE', ios: 7003 },
+  { key: 'casual', name: 'Casual', gplay: 'GAME_CASUAL', ios: 7003 },   // 7003 là Casual; App Store không còn thể loại Arcade
+  { key: 'arcade', name: 'Arcade', gplay: 'GAME_ARCADE', ios: null },
+  { key: 'sim', name: 'Simulation', gplay: 'GAME_SIMULATION', ios: 7015 },
 ];
 
 export const COLLECTIONS = [
@@ -47,16 +48,33 @@ export const VIDEO_KEYWORDS = ['puzzle game gameplay', 'sort puzzle gameplay', '
 
 
 // ---------------- Game mới (quét theo từ khoá, Mỹ) ----------------
-export const NEWGAME_TERMS = [
-  'arrow puzzle', 'screw puzzle', 'nuts and bolts', 'yarn puzzle', 'tangle rope', 'sort puzzle', 'ball sort', 'water sort',
-  'goods sort', 'tidy room', 'triple match', 'tile match', 'mahjong', 'match 3', 'bubble shooter', 'block puzzle',
-  'block blast', 'merge game', 'merge story', 'bus jam', 'parking jam', 'hexa sort', 'color sort', 'jigsaw puzzle',
-  'coloring game', 'hidden objects', 'find differences', 'word puzzle', 'crossword', 'sudoku', 'number match', 'brain test',
-  'draw puzzle', 'connect lines', 'pin pull', 'escape room', 'idle game', 'tycoon simulator', 'survival', 'shooter',
-  'puzzle rpg', 'dungeon puzzle', 'tidy up', 'cozy game',
-];
-export const NEWGAME_COUNTRIES_IOS = ['us', 'ph', 'ca', 'au'];   // nước đầu quét đủ từ khoá; các nước sau (thường dùng để soft-launch) quét 25 từ khoá đầu
-export const NEWGAME_COUNTRIES_GPLAY = ['us', 'ph', 'ca'];      // tương tự, các nước sau quét 20 từ khoá đầu
+// Từ khoá chia theo nhóm. Mỹ quét đủ mọi nhóm; các nước phụ lấy N từ khoá ĐẦU của từng nhóm (secondary),
+// nên từ khoá quan trọng đặt lên trước. Thêm nhóm mới ở đây thì nhóm đó tự được quét ở mọi nước.
+export const NEWGAME_GROUPS = {
+  puzzle: {
+    secondary: { ios: 25, gplay: 20 },
+    terms: [
+      'arrow puzzle', 'screw puzzle', 'nuts and bolts', 'yarn puzzle', 'tangle rope', 'sort puzzle', 'ball sort', 'water sort',
+      'goods sort', 'tidy room', 'triple match', 'tile match', 'mahjong', 'match 3', 'bubble shooter', 'block puzzle',
+      'block blast', 'merge game', 'merge story', 'bus jam', 'parking jam', 'hexa sort', 'color sort', 'jigsaw puzzle',
+      'coloring game', 'hidden objects', 'find differences', 'word puzzle', 'crossword', 'sudoku', 'number match', 'brain test',
+      'draw puzzle', 'connect lines', 'pin pull', 'escape room', 'puzzle rpg', 'dungeon puzzle', 'tidy up',
+    ],
+  },
+  idle: {
+    secondary: { ios: 12, gplay: 12 },
+    terms: [
+      'idle game', 'idle tycoon', 'tycoon simulator', 'clicker game', 'incremental game', 'idle rpg', 'shop simulator', 'supermarket simulator',
+      'cooking game', 'restaurant game', 'farm game', 'cozy game', 'cafe game', 'hotel manager', 'city builder', 'afk rpg', 'factory tycoon',
+    ],
+  },
+  other: { secondary: { ios: 0, gplay: 0 }, terms: ['survival', 'shooter'] },
+};
+export const NEWGAME_TERMS = Object.values(NEWGAME_GROUPS).flatMap((g) => g.terms);
+export const NEWGAME_COUNTRIES_IOS = ['us', 'ph', 'ca', 'au'];   // nước đầu quét đủ từ khoá; các nước sau thường dùng để soft-launch
+export const NEWGAME_COUNTRIES_GPLAY = ['us', 'ph', 'ca'];
+// từ khoá cần quét cho nước thứ ci (0 = nước chính) của một store
+export const newgameTerms = (store, ci) => (ci === 0 ? NEWGAME_TERMS : Object.values(NEWGAME_GROUPS).flatMap((g) => g.terms.slice(0, g.secondary[store])));
 export const NEWGAME_RISING_DEVS = 15;                          // số NPH đang lên (có game tăng hạng mạnh) được quét danh sách game
 export const NEWGAME_MAX_DETAILS = 2500; // số lần lấy chi tiết app Google Play tối đa mỗi lần chạy
 export const NEWGAME_SIMILAR = 60;       // số game mới dùng làm gốc để lan "game tương tự"

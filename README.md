@@ -1,6 +1,6 @@
 # Chart Tracker
 
-Công cụ theo dõi bảng xếp hạng game Google Play & App Store, thiên về nghiên cứu game puzzle/casual.
+Công cụ theo dõi bảng xếp hạng game Google Play & App Store, thiên về nghiên cứu game puzzle/casual, idle và mô phỏng.
 Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ liệu dạng JSON và đưa giao diện web tĩnh lên **GitHub Pages**. Không cần máy chủ, không tốn phí.
 
 ## Có gì
@@ -9,17 +9,17 @@ Một crawler Node.js chạy mỗi ngày trên **GitHub Actions**, lưu dữ li�
 |---|---|---|
 | Tổng quan | Game nổi bật trên nhiều bảng, tăng hạng mạnh, mới vào top 50, rớt hạng. Chọn được ngày cũ | Google Play + App Store |
 | Tóm tắt | Tóm tắt từng ngày (xem lại ngày cũ), kiểu game đang lên trong top 100, NPH nổi bật | (tính từ bảng xếp hạng) |
-| Báo cáo & đề xuất | Báo cáo tự tạo mỗi ngày (lưu lại để xem ngày cũ, in/lưu PDF): điểm nổi bật, **chấm điểm 23 cơ chế core gameplay** theo tín hiệu chart / game mới / clone / TQ / quảng cáo / Steam, kết hợp độ khả thi khi làm một mình → **top 5 core gameplay đề xuất prototype** (lý do, ví dụ, rủi ro, hướng biến tấu, kế hoạch 2 tuần); tuỳ chọn nhận định AI | (tổng hợp từ mọi nguồn) |
+| Báo cáo & đề xuất | Báo cáo tự tạo mỗi ngày (lưu lại để xem ngày cũ, in/lưu PDF): điểm nổi bật, **chấm điểm các cơ chế core gameplay** theo tín hiệu chart / game mới / clone / TQ / quảng cáo / Steam, kết hợp độ khả thi khi làm một mình → **top 5 core gameplay đề xuất prototype** (lý do, ví dụ, rủi ro, hướng biến tấu, kế hoạch 2 tuần); tuỳ chọn nhận định AI | (tổng hợp từ mọi nguồn) |
 | Bảng xếp hạng | Bảng đầy đủ theo store / danh mục / quốc gia, điểm tổng hợp, số ngày trong bảng, "theo dõi từ" | Google Play + App Store |
 | Nhà phát hành | Danh sách NPH theo dõi (`config/publishers.json`), game mới họ vừa đưa lên store (kể cả chưa vào chart); thống kê NPH từ chart | Google Play developer + iTunes lookup |
 | Tin ngành | Tin RSS, gắn chủ đề, nhận diện bài nhắc game đang trong chart | PocketGamer.biz, Pocket Gamer, MobileGamer.biz, GamesIndustry.biz, Game Developer, Deconstructor of Fun, GameDev Reports |
-| Game mới | Quét 40 từ khoá thể loại trên từng store + "game tương tự" của Google Play; tốc độ lượt cài, đà tăng (phân vị); **kiểu game đang bị clone** | Google Play search/similar + iTunes Search API |
+| Game mới | Quét gần 60 từ khoá thể loại (puzzle, idle/mô phỏng) trên từng store + "game tương tự" của Google Play; tốc độ lượt cài, đà tăng (phân vị); **kiểu game đang bị clone** | Google Play search/similar + iTunes Search API |
 | Quảng cáo | Kho quảng cáo chung, chấm điểm theo số ngày chạy / thứ tự hiển thị / bản nhân / nền tảng; xem video. Trang chi tiết game có các quảng cáo đã thu thập + link tra nhanh TikTok Top Ads, TikTok/Meta/Google/Apple Ad Library, Sensor Tower, AppGrowing | Apple Ad Repository (API chính thức), Google Ads Transparency, Meta Ad Library (cần `META_TOKEN`), TikTok Commercial Content API (cần được duyệt) |
 | Playable | Playable ad HTML5 **chơi thử ngay trên trang** (xoay ngang/dọc, chơi lại), khớp với game trong chart; video gameplay | Showcase công khai của Playable Factory, Playin, Playturbo, MarketJS… ; YouTube (tuỳ chọn) |
 | Trung Quốc | Bảng tổng hợp gộp mọi nguồn, game mới, puzzle, từng bảng, tin ngành TQ; **dịch tiếng Việt** | WeChat/Douyin mini game (bảng công khai của 引力引擎), TapTap, App Store TQ, Tencent 应用宝, Xiaomi |
-| Steam | Bán chạy tuần (số tuần trên bảng, hạng tuần trước), mới & thịnh hành, sắp ra mắt, nhiều người chơi, bản Puzzle; lọc tag, trailer | Steam Web API |
+| Steam | Bán chạy tuần (số tuần trên bảng, hạng tuần trước), mới & thịnh hành, sắp ra mắt, nhiều người chơi; bảng riêng cho Puzzle, Idler, Incremental, Management; lọc tag, trailer | Steam Web API |
 
-Theo dõi 5 quốc gia (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh) × danh mục Tất cả / Puzzle / Casual / Arcade × Top miễn phí / Top doanh thu = 70 bảng mỗi ngày, mỗi bảng 200 hạng, lưu 120 ngày.
+Theo dõi 5 quốc gia (Mỹ, Việt Nam, Ấn Độ, Brazil, Anh) × danh mục Tất cả / Puzzle / Casual / Arcade (chỉ Google Play) / Simulation × Top miễn phí / Top doanh thu = 90 bảng mỗi ngày, mỗi bảng 200 hạng, lưu 120 ngày.
 
 Kiểu game (Sort/Tidy, Screw, Tile match, Merge…) được **đoán theo tên game**, sửa luật trong `site/genre.js`.
 
@@ -58,6 +58,12 @@ Mỗi sáng sau khi crawl xong: điểm nổi bật, top 3 đề xuất, game đ
 3. Thêm secret `TELEGRAM_BOT_TOKEN` và `TELEGRAM_CHAT_ID`.
 
 **Email** (ví dụ Gmail): bật xác minh 2 bước → tạo **App password** (myaccount.google.com/apppasswords) → thêm secret `SMTP_HOST` = `smtp.gmail.com`, `SMTP_PORT` = `465`, `SMTP_USER` = địa chỉ Gmail, `SMTP_PASS` = app password, `MAIL_TO` = email nhận.
+
+### Rating và lượt cài khác trang store?
+
+- **Rating** trên Google Play được tính riêng cho từng nước (App Store thì cả số đánh giá cũng riêng). Web lấy ở **Mỹ** cho mọi game; game không phát hành ở Mỹ mới dùng nước khác, và luôn ghi rõ nước cạnh rating. Nút "Mở trên store" mở đúng nước đó.
+- **Lượt cài**: Google Play chỉ hiện mốc làm tròn (vd 1M+); web dùng số chi tiết có trong mã trang (vd ≈3.6M).
+- Game cũ được làm mới 14 ngày một lần, nên số có thể chậm vài ngày; ngày cập nhật ghi cạnh lượt cài.
 
 ### Ước lượng lượt tải
 
@@ -111,6 +117,9 @@ Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Googl
 ## Tuỳ chỉnh
 
 - Quốc gia, danh mục, số hạng, số ngày lưu: `crawler/config.js`
+- Từ khoá quét game mới (chia nhóm puzzle / idle): `NEWGAME_GROUPS` trong `crawler/config.js`
+- Bảng Steam theo tag: `TAG_GROUPS` trong `crawler/steam.js`
+- Đổi danh sách cơ chế trong `crawler/mechanics.js` thì tăng `TAXONOMY` trong `crawler/aimech.js` để AI phân loại lại
 - Nguồn tin RSS, từ khoá video: `crawler/config.js`
 - Luật đoán kiểu game: `site/genre.js`
 - Giờ chạy: dòng `cron` trong `.github/workflows/daily.yml` (giờ UTC)

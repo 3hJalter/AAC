@@ -5,7 +5,7 @@ import { MECHANICS } from './mechanics.js';
 const MN = Object.fromEntries(MECHANICS.map((m) => [m.key, m.name]));
 const GN = Object.fromEntries(GENRES.map((g) => [g.key, g.name]));
 // "họ" thể loại: lai trong cùng họ (puzzle ↔ word ↔ card ↔ casual) không tính là hướng lai
-const FAM = { puzzle: 'casual', casual: 'casual', arcade: 'casual', word: 'casual', card: 'casual', idle: 'idle', rpg: 'rpg', strategy: 'strategy', action: 'action', sport: 'sport', casino: 'casino', other: 'other' };
+const FAM = { puzzle: 'casual', casual: 'casual', arcade: 'casual', word: 'casual', card: 'casual', idle: 'idle', lifesim: 'lifesim', rpg: 'rpg', strategy: 'strategy', action: 'action', sport: 'sport', casino: 'casino', other: 'other' };
 
 const dedupe = (arr) => { const seen = new Set(); return arr.filter((e) => { const n = String(e.t || '').toLowerCase().split(/[:\-–—|(]/)[0].trim(); if (!n || seen.has(n)) return false; seen.add(n); return true; }); };
 
@@ -24,12 +24,13 @@ export function buildGenreMarket({ apps, ng, ads, cn, steam = {}, info, mechOf, 
   }
 
   // 2) thị trường theo thể loại
-  const row = () => ({ top100: 0, top100w: 0, us100: 0, any: 0, newGames: 0, hot: 0, studios: new Set(), ads: 0, examples: [] });
+  const row = () => ({ top100: 0, top100c: 0, top100w: 0, us100: 0, any: 0, newGames: 0, hot: 0, studios: new Set(), ads: 0, examples: [] });
   const G = Object.fromEntries(GENRES.map((g) => [g.key, row()]));
   let tot100 = 0, totUs = 0;
   for (const [k, o] of Object.entries(info)) {
     const t = tags[k]; if (!t) continue;
     if (o.t100) { G[t.g].top100++; tot100++; }
+    if (o.t100c) G[t.g].top100c++;
     if (o.t100w) G[t.g].top100w++;
     if (o.us100) { G[t.g].us100++; totUs++; }
     if (o.t100) for (const s of t.s) G[s].any++;
@@ -53,9 +54,9 @@ export function buildGenreMarket({ apps, ng, ads, cn, steam = {}, info, mechOf, 
     const flags = [];
     if (cnShare - usShare >= 5) flags.push('TQ đi trước');
     if (hotRatio != null && hotRatio >= 0.3) flags.push('game mới đang nóng');
-    if (haveWeek && r.top100 - r.top100w >= 3) flags.push('đang tăng trong top 100');
+    if (haveWeek && r.top100c - r.top100w >= 3) flags.push('đang tăng trong top 100');
     return {
-      key: g.key, name: g.name, top100: r.top100, share: tot100 ? Math.round((r.top100 / tot100) * 1000) / 10 : 0, delta7: haveWeek ? r.top100 - r.top100w : null,
+      key: g.key, name: g.name, top100: r.top100, share: tot100 ? Math.round((r.top100 / tot100) * 1000) / 10 : 0, delta7: haveWeek ? r.top100c - r.top100w : null,
       hybrid: r.any, usShare, cnShare, newGames: r.newGames, hot: r.hot, hotRatio: hotRatio == null ? null : Math.round(hotRatio * 100), studios: r.studios.size, ads: r.ads,
       examples: r.examples.slice(0, 3), flags,
     };
@@ -86,7 +87,8 @@ export function buildGenreMarket({ apps, ng, ads, cn, steam = {}, info, mechOf, 
   })).filter((c) => c.charted || c.newGames);
 
   // 4) hướng lai đáng chú ý: cơ chế đem sang thể loại khác, có game mới tăng mạnh hoặc đã có chỗ trong top 100, ít studio
-  const crossovers = matrix.filter((c) => c.cross && (c.hot >= 1 || c.top100 >= 2) && !['other', 'casino', 'sport', 'casual', 'arcade'].includes(c.genre) && c.mech !== 'casino')
+  const crossovers = matrix.filter((c) => c.cross && (c.hot >= 1 || c.top100 >= 2) && !['other', 'casino', 'sport', 'casual', 'arcade', 'lifesim'].includes(c.genre) && !['casino', 'lifesim'].includes(c.mech)
+    && !(c.mech === 'idlerpg' && c.genre === 'rpg')) // idle RPG vốn đã là RPG, không phải hướng lai
     .map((c) => ({ ...c, score: c.hot * 3 + c.top100 * 1.5 + Math.min(c.charted, 10) * 0.3 - Math.max(0, c.studios - 5) * 0.4 }))
     .sort((a, b) => b.score - a.score).slice(0, 12)
     .map((c) => ({ ...c, label: `${c.mechName.split(' (')[0]} × ${c.genreName.split(' /')[0]}`, reason: [c.top100 ? `${c.top100} game trong top 100` : null, c.hot ? `${c.hot}/${c.newGames} game mới tăng mạnh` : null, `${c.studios} studio làm trong 60 ngày`].filter(Boolean).join(', ') }));

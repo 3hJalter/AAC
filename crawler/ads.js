@@ -273,6 +273,7 @@ export async function crawlAds(date, apps, chart) {
   const SRC = newSources();
   if (!token) SRC.Meta.stopped = 'chưa có META_TOKEN';
   if (!tiktok) SRC.TikTok.stopped = 'chưa có TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET';
+  let scanned = 0;
   await pool(games, 3, async ({ n: name, e, v, g }) => {
     const a = { t: v.t, d: v.d, i: v.i };
     Object.assign(g, { name: a.t, store: e.key.split(':')[0], appId: e.key.split(':')[1], icon: a.i });
@@ -306,7 +307,7 @@ export async function crawlAds(date, apps, chart) {
     g.lastError = errs.length ? errs.join(' · ').slice(0, 300) : null;
     if (!skipped) g.lastScan = date; // nguồn nào bị dừng giữa chừng thì game giữ ưu tiên quét lại lần sau
     g.lastTry = date;
-    n++;
+    scanned++;
   });
   for (const [k, v] of Object.entries(SRC)) log(`  · Quảng cáo ${k}: ${v.ok} ok, ${v.fail} lỗi, ${v.skipped} bỏ qua${v.stopped ? ` – ${v.stopped}` : ''}`);
   // dọn quảng cáo cũ
@@ -326,5 +327,5 @@ export async function crawlAds(date, apps, chart) {
     sources: { meta: 'Meta', tiktok: 'TikTok', apple: 'App Store', google: 'Google' }, sourceCounts, weights: AD_WEIGHTS, stoppedFactor: AD_STOPPED_FACTOR,
     meta: !!token, tiktok,
   });
-  log(`  ✓ Quảng cáo: quét ${n} game, tổng ${items.length} quảng cáo (${Object.entries(sourceCounts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+  log(`  ✓ Quảng cáo: quét ${scanned} game, tổng ${items.length} quảng cáo (${Object.entries(sourceCounts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
 }

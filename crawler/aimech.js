@@ -5,11 +5,26 @@ import { MECHANICS } from './mechanics.js';
 import { askJSON, aiEnabled, aiError } from './ai.js';
 
 const BATCH = 40, MAX_BATCHES = 8;
+// Tăng số này khi đổi danh sách cơ chế: nhãn AI cũ của nhóm bị đổi sẽ được phân loại lại.
+const TAXONOMY = 2; // 2 = tách "idle" thành idle / clicker / idlerpg / shop / farm / lifesim
+
+async function migrateCache(cache, apps, ng) {
+  const st = await readJSON('ai-mechanics-version.json', { v: 1 });
+  if (st.v >= TAXONOMY) return;
+  const sim = (k) => { const a = apps[k]; const x = ngBy[k]; return /simulat/i.test([a?.g, a?.gn, ...(a?.gs || []), x?.genre].filter(Boolean).join(' ')); };
+  const ngBy = Object.fromEntries(ng.items.map((x) => [x.key, x]));
+  let n = 0;
+  for (const [k, v] of Object.entries(cache)) if (v.includes('idle') || (!v.length && sim(k))) { delete cache[k]; n++; }
+  await writeJSON('ai-mechanics.json', cache);
+  await writeJSON('ai-mechanics-version.json', { v: TAXONOMY });
+  log(`  AI phân loại: bỏ ${n} nhãn idle/mô phỏng theo cách chia cũ`);
+}
 
 export async function classifyMechanics(apps, chart) {
-  if (!aiEnabled()) { log('  – bỏ qua AI phân loại cơ chế (chưa có key AI)'); return; }
   const cache = await readJSON('ai-mechanics.json', {});
   const ng = await readJSON('newgames.json', { items: [] });
+  await migrateCache(cache, apps, ng);
+  if (!aiEnabled()) { log('  – bỏ qua AI phân loại cơ chế (chưa có key AI)'); return; }
   const cands = new Map();
   for (const e of Object.values(chart.byKey).sort((a, b) => a.rank - b.rank)) {
     const a = apps[e.key];
@@ -26,6 +41,8 @@ export async function classifyMechanics(apps, chart) {
       const r = await askJSON(`Phân loại các game mobile sau vào cơ chế core gameplay (0–2 cơ chế mỗi game, mảng rỗng nếu không thuộc cơ chế nào trong danh sách).
 DANH SÁCH CƠ CHẾ (key: tên – mô tả):
 ${mlist}
+
+Lưu ý: game chiến thuật/SLG xây căn cứ và game match/merge/sort có bối cảnh nhà hàng, nông trại KHÔNG phải idle, shop hay farm; chọn theo thao tác chính của người chơi.
 
 GAME (số. tên | thể loại store | mô tả ngắn):
 ${items}

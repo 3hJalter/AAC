@@ -61,6 +61,17 @@ function pushDay(hist, date, chartKey, ranked) {
   });
 }
 
+// Trước 12/2026 bảng Casual của App Store (mã 7003) bị lưu nhầm tên "arcade" -> đổi tên để giữ liền lịch sử
+export function migrateHistory(hist) {
+  for (const coll of COLLECTIONS) {
+    const from = `ios.arcade.${coll.key}`, to = `ios.casual.${coll.key}`;
+    if (!hist.charts[from]) continue;
+    if (!hist.charts[to]) hist.charts[to] = hist.charts[from];
+    delete hist.charts[from];
+  }
+  return hist;
+}
+
 function trimHistory(hist) {
   const extra = hist.dates.length - HISTORY_DAYS;
   if (extra > 0) {
@@ -78,7 +89,7 @@ export async function crawlCharts(date, apps) {
   const jobs = chartJobs();
   const histories = {};
   for (const c of COUNTRIES) {
-    const h = await readJSON(`history/${c.code}.json`, { dates: [], charts: {} });
+    const h = migrateHistory(await readJSON(`history/${c.code}.json`, { dates: [], charts: {} }));
     if (!h.dates.includes(date)) h.dates.push(date);
     h.dates.sort();
     histories[c.code] = h;

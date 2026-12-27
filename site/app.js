@@ -35,7 +35,7 @@
     ]],
     ['find', 'Tìm cơ hội', [
       ['genres', 'Thể loại & hướng lai', 'Thể loại nào đang chiếm chỗ, đang nóng hay đang lên ở Trung Quốc, và cơ chế nào đem sang thể loại khác còn ít người làm.'],
-      ['mechs', 'Cơ chế gameplay', '23 cơ chế với điểm cơ hội, độ khả thi khi làm một mình, game tiêu biểu và quảng cáo.'],
+      ['mechs', 'Cơ chế gameplay', 'Từng cơ chế với điểm cơ hội, độ khả thi khi làm một mình, game tiêu biểu và quảng cáo.'],
       ['newgames', 'Game mới', 'Game phát hành trong 60 ngày, xếp theo đà tăng lượt cài / đánh giá. Bắt tín hiệu trước khi game lên bảng xếp hạng.'],
       ['chart', 'Bảng xếp hạng', 'Top miễn phí và doanh thu của 2 store, 5 nước, theo danh mục.'],
       ['overview', 'Biến động hạng', 'Game tăng / giảm hạng mạnh, game mới vào bảng, so với ngày bạn chọn.'],
@@ -51,7 +51,7 @@
     ]],
     ['world', 'Quốc tế', [
       ['china', 'Trung Quốc', 'Mini game WeChat / Douyin, TapTap, App Store TQ, Tencent, Xiaomi – thường đi trước thị trường quốc tế.'],
-      ['steam', 'Steam', 'Bảng bán chạy, mới & thịnh hành và puzzle trên Steam để tham khảo ý tưởng.'],
+      ['steam', 'Steam', 'Bảng bán chạy, mới & thịnh hành, puzzle, idle và quản lý trên Steam để tham khảo ý tưởng.'],
     ]],
     ['sys', 'Hệ thống', [
       ['news', 'Tin ngành', 'Tin từ các trang ngành game, AI chọn bài đáng đọc.'],
@@ -87,6 +87,10 @@
   const dm = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
   const daysAgo = (d, ref) => Math.round((Date.parse(ref) - Date.parse(d)) / 86400e3);
   const store = (k) => k.slice(0, k.indexOf(':'));
+  // Rating (và số đánh giá App Store) khác nhau theo nước: luôn ghi rõ nước, và mở store đúng nước đó để đối chiếu được
+  const ccName = (c) => D.meta?.countries?.find((x) => x.code === c)?.name || ({ ph: 'Philippines', ca: 'Canada', au: 'Úc' })[c] || String(c || '').toUpperCase();
+  const ratingCc = (a) => a?.scc || a?.cc || 'us';
+  const storeUrl = (k, cc) => { const id = k.slice(k.indexOf(':') + 1); return k.startsWith('gplay:') ? `https://play.google.com/store/apps/details?id=${encodeURIComponent(id)}&hl=en&gl=${cc}` : `https://apps.apple.com/${cc}/app/id${id}`; };
   const STORE_NAME = { gplay: 'Google Play', ios: 'App Store' };
   const COLORS = ['#2f6bff', '#12a150', '#e8590c', '#b25dff', '#d6336c', '#0ca5b0', '#c27b00', '#5c7cfa', '#868e96', '#37b24d', '#f03e3e', '#7048e8', '#1098ad', '#f59f00'];
   const OPTS = {};
@@ -212,8 +216,11 @@
     const g = genreCtx(h)(k);
     return S.genre === 'puzzle' ? !!g : g === S.genre;
   }
+  const hasDay = (h, ck, d) => Object.values(h.charts[ck] || {}).some((r) => r[d]);
   function entries(h, ck, i, j) {
     const out = [];
+    // bảng mới thêm chưa có dữ liệu ở ngày so sánh: không coi cả bảng là "mới vào"
+    if (j >= 0 && !hasDay(h, ck, j)) j = -1;
     for (const [k, arr] of Object.entries(h.charts[ck] || {})) {
       const now = arr[i] || 0, prev = j >= 0 ? arr[j] || 0 : 0;
       if (now || prev) out.push({ k, ck, now, prev, delta: now && prev ? prev - now : null, isNew: !!now && !prev && j >= 0, arr });
@@ -360,7 +367,7 @@
     const newTop50 = all.filter((e) => e.isNew && e.now <= 50);
     const freshGames = [...uniq].filter((k) => D.apps[k]?.rel && daysAgo(D.apps[k].rel, h.dates[i]) <= 30);
     // đếm kiểu game trong top 100 các bảng miễn phí theo từng ngày
-    const freeCharts = charts.filter((ck) => ck.endsWith('.free') && (S.store === 'all' || ck.startsWith(S.store)));
+    const freeCharts = charts.filter((ck) => ck.endsWith('.free') && (S.store === 'all' || ck.startsWith(S.store)) && hasDay(h, ck, j));
     const span = Math.min(30, h.dates.length);
     const series = {};
     for (let d = i - span + 1; d <= i; d++) {
@@ -467,7 +474,7 @@
       ${profilePanel(r.mechanics)}
       <div class="section"><h2>Đề xuất core gameplay để thử nghiệm ${prof().on ? '<span class="tag">theo hồ sơ của bạn</span>' : ''}</h2>
         <p class="desc">Xếp theo <b>điểm đề xuất</b> = 65% điểm cơ hội thị trường (dữ liệu hôm nay) + 35% độ khả thi khi làm một mình (màn hình dọc, điều khiển 1 ngón, khối lượng làm, hợp meta loop). Độ khả thi là ước lượng chủ quan, sửa trong <code>crawler/mechanics.js</code>.</p>
-        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${(prof().on ? personalRank(r.mechanics).filter((m) => m.inCharts >= 2 || m.newGames >= 3).slice(0, 5).map((m) => ({ ...m, prototype: r.proposals.find((p) => p.key === m.key)?.prototype || [`Tuần 1: core loop "${m.name}" với 15–20 màn, điều khiển 1 ngón trên màn hình dọc`, `Tuần 2: thêm 1 twist (${m.twists[0]}) + meta tối giản, đo thời gian chơi mỗi phiên và số màn/phiên`, 'Song song: làm 2–3 video creative 15 giây để test CPI/CTR'] })) : r.proposals).map(proposalCard).join('')}</div></div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${(prof().on ? personalRank(r.mechanics).filter((m) => !m.noPropose && (m.inCharts >= 2 || m.newGames >= 3)).slice(0, 5).map((m) => ({ ...m, prototype: r.proposals.find((p) => p.key === m.key)?.prototype || [`Tuần 1: core loop "${m.name}" với 15–20 màn, điều khiển 1 ngón trên màn hình dọc`, `Tuần 2: thêm 1 twist (${m.twists[0]}) + meta tối giản, đo thời gian chơi mỗi phiên và số màn/phiên`, 'Song song: làm 2–3 video creative 15 giây để test CPI/CTR'] })) : r.proposals).map(proposalCard).join('')}</div></div>
       <div class="section"><h2>Tín hiệu theo cơ chế gameplay</h2>
         <p class="desc">Nhận diện theo tên game (tiếng Anh/Trung), một game có thể thuộc nhiều cơ chế. Bấm 📌 để ghim cơ chế bạn đang theo dõi lên đầu. Bấm vào dòng để xem game tiêu biểu.</p>
         <div class="filters no-print">${seg('rep.sort', [['score', 'Điểm đề xuất'], ['opp', 'Cơ hội'], ['feas', 'Khả thi'], ['growth', 'Đang lên'], ['newg', 'Game mới nóng']], 'Sắp xếp')}</div>
@@ -502,7 +509,7 @@
       ${sel('chart.win', [[7, '7 ngày'], [14, '14 ngày'], [30, '30 ngày'], [60, '60 ngày'], [90, '90 ngày'], [120, '120 ngày']], 'Khoảng thời gian')}
       ${sel('chart.sort', [['rank', 'Hạng hiện tại'], ['delta', 'Thay đổi hạng'], ['score', 'Điểm tổng hợp'], ['days', 'Số ngày trong bảng'], ['best', 'Hạng tốt nhất']], 'Sắp xếp')}
       ${search('chart.q', 'Tên game, NPH…')}</div>`;
-    if (!h.charts[ck]) return filters + `<div class="empty">Không có bảng này (App Store không có danh mục Casual).</div>`;
+    if (!h.charts[ck]) return filters + `<div class="empty">Không có bảng này (danh mục này không có trên store đã chọn, hoặc chưa có dữ liệu ngày này).</div>`;
     const W = Math.min(C.win, h.dates.length), w0 = i - W + 1;
     const q = C.q.trim().toLowerCase();
     let rows = entries(h, ck, i, j).filter((e) => e.now && passes(h, e.k, 'all')).map((e) => {
@@ -638,7 +645,7 @@
       ${sel('ng.sort', [['mom', 'Đà tăng'], ['gain', 'Tăng gần đây'], ['inst', 'Lượt cài / đánh giá'], ['rating', 'Rating'], ['rel', 'Mới phát hành trước'], ['rank', 'Hạng hiện tại']], 'Sắp xếp')}
       ${search('ng.q', 'Tên game, NPH, từ khoá…')}
       ${chk('ng.hideCharted', 'Ẩn game đã vào chart')}</div>
-      <p class="desc muted">${list.length} game · tổng ${data.items.filter((x) => x.store === 'gplay').length} Google Play + ${data.items.filter((x) => x.store === 'ios').length} App Store phát hành trong ${data.days} ngày · quét ${dmy(data.updated)}. Quét riêng từng store theo ${data.terms.length} từ khoá thể loại (Mỹ); Google Play lan thêm theo "game tương tự". Đà tăng = phân vị tốc độ trong cùng store (Android: lượt cài/ngày theo mốc của Google; iOS: đánh giá/ngày). Không phải toàn bộ game mới trên store.</p>
+      <p class="desc muted">${list.length} game · tổng ${data.items.filter((x) => x.store === 'gplay').length} Google Play + ${data.items.filter((x) => x.store === 'ios').length} App Store phát hành trong ${data.days} ngày · quét ${dmy(data.updated)}. Quét riêng từng store theo ${data.terms.length} từ khoá thể loại (Mỹ); Google Play lan thêm theo "game tương tự". Đà tăng = phân vị tốc độ khoảng 7 ngày gần nhất trong cùng store (Android: lượt cài/ngày; iOS: đánh giá/ngày ở Mỹ); game mới thấy dưới 3 ngày tạm dùng trung bình từ ngày ra mắt. Không phải toàn bộ game mới trên store.</p>
       ${data.trends?.length ? `<div class="section"><h2>Kiểu game đang bị clone</h2><p class="desc">Tên game có từ 3 studio cùng ra trong ${data.days} ngày. Bấm để lọc.</p>
         <div class="chips">${N.cluster ? `<button class="chip on" data-k="ng.cluster" data-v="">✕ ${esc(data.trends.find((t) => t.key === N.cluster)?.name || N.cluster)}</button>` : ''}
         ${data.trends.filter((t) => !S.fitOnly || !D.fit || data.items.some((x) => x.cluster === t.key && isFit(x.key))).map((t) => `<button class="chip ${N.cluster === t.key ? 'on' : ''}" data-k="ng.cluster" data-v="${esc(t.key)}">${esc(t.name)} · ${t.devs} studio <b>(Android ${t.gplay}, iOS ${t.ios})</b></button>`).join('')}</div></div>` : ''}
@@ -833,6 +840,9 @@
     if (!d?.boards) return '<div class="note">Chưa có dữ liệu Steam.</div>';
     const boards = (d.boardList || []).filter((b) => d.boards[b.key]);
     if (!d.boards[T.list]) T.list = boards[0]?.key;
+    const groupOfBoard = (k) => boards.find((x) => x.key === k)?.group || 'Chung';
+    const groups = [...new Set(boards.map((x) => x.group || 'Chung'))];
+    const grp = groupOfBoard(T.list);
     const q = (T.q || '').trim().toLowerCase();
     // có từ khoá: tìm trong TẤT CẢ các bảng (không chỉ bảng đang chọn), ghi kèm game nằm ở bảng nào
     const where = {};
@@ -847,7 +857,8 @@
     if (T.fresh) rows = rows.filter((r) => /^\d{4}-/.test(r.g.rel || '') && daysAgo(r.g.rel, d.updated) <= (d.freshDays || 30));
     const desc = { topsellers: `Top bán chạy trong tuần trên Steam (doanh thu, cửa hàng Mỹ), như Steam Charts nhưng chỉ tính game. Tuần bắt đầu ${dmy(b.week)}.`, mostplayed: 'Số người chơi cùng lúc cao nhất hôm qua.', trending: 'Game mới ra được nhiều người quan tâm.', upcoming: 'Game sắp ra mắt được thêm vào danh sách mong muốn nhiều.' }[T.list] || '';
     return `<p class="desc muted">Game trên Steam toàn cầu (cửa hàng Mỹ). Dữ liệu lấy qua API Steam; trang store.steampowered.com có thể cần VPN ở Việt Nam. Cập nhật ${dmy(d.updated)}.</p>
-      <div class="filters">${seg('steam.list', boards.map((x) => [x.key, x.name]), 'Bảng')}</div>
+      <div class="filters">${groups.length > 1 ? `<div class="field"><span>Nhóm</span><div class="seg">${groups.map((g) => `<button data-k="steam.list" data-v="${esc(boards.find((x) => (x.group || 'Chung') === g).key)}" class="${g === grp ? 'on' : ''}">${esc(g)}</button>`).join('')}</div></div>` : ''}
+        ${sel('steam.list', boards.filter((x) => (x.group || 'Chung') === grp).map((x) => [x.key, x.name]), 'Bảng')}</div>
       <div class="filters">${sg ? sel('steam.ug', [['', 'Mọi thể loại'], ...D.tagDefs.genres.filter((g) => Object.values(sg).includes(g.key)).map((g) => [g.key, g.name])], 'Thể loại (chung mọi tab)') : ''}${sel('steam.tag', [['', 'Mọi tag'], ...Object.entries(tagCount).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, `${t} (${n})`])], 'Tag')}
         ${search('steam.q', 'Tên game, studio…')} ${chk('steam.fresh', `Chỉ game mới ra (${d.freshDays || 30} ngày)`)}</div>
       <p class="desc muted">${q ? `Tìm "${esc(T.q)}" trong cả ${boards.length} bảng (${Object.keys(d.games).length} game đang theo dõi): ${rows.length} kết quả.` : `${esc(desc)} ${rows.length}/${b.ids.length} game.`}
@@ -857,7 +868,7 @@
         <td class="num"><b>${r.rank}</b></td><td class="num">${r.prev === undefined ? '' : r.prev == null ? '<span class="pill nw">MỚI</span>' : dd > 0 ? `<span class="up">▲${dd}</span>` : dd < 0 ? `<span class="down">▼${-dd}</span>` : '–'}</td>
         <td><div class="tname"><img loading="lazy" src="${esc(g.img)}" style="width:110px;border-radius:5px" alt="" onerror="this.style.visibility='hidden'"><div><a target="_blank" rel="noopener" href="https://store.steampowered.com/app/${r.id}/">${esc(g.name || r.id)}</a><div class="gd">${esc(g.dev || '')}${g.pub && g.pub !== g.dev ? ' · ' + esc(g.pub) : ''}</div></div></div></td>
         <td>${(g.tags || []).slice(0, 4).map((t) => `<span class="tag gray">${esc(t)}</span>`).join('')}</td>
-        <td class="num ${g.pct >= 80 ? 'up' : g.pct != null && g.pct < 60 ? 'down' : ''}">${g.pct != null ? g.pct + '%' : '–'}<div class="gd">${fmt(g.reviews)} đánh giá</div></td>
+        <td class="num ${!g.reviews ? '' : g.pct >= 80 ? 'up' : g.pct < 60 ? 'down' : ''}">${g.reviews ? `${g.pct}%<div class="gd">${fmt(g.reviews)} đánh giá</div>` : '–<div class="gd">chưa có đánh giá</div>'}</td>
         <td class="gd">${esc(g.rel || '')}</td><td class="num">${esc(g.price || '')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}</td>
         ${b.peak ? `<td class="num">${fmt(b.peak[r.id])}</td>` : ''}
         <td class="gd">${q && where[r.id] ? `${esc(where[r.id].join(', '))}<br>` : ''}${b.weeks ? `${b.weeks[r.id]} tuần trên bảng${b.prev?.[r.id] ? ` · tuần trước #${b.prev[r.id]}` : ''}<br>` : ''}${g.trailer ? `<a href="#" data-mp4="${esc(g.trailer)}">▶ Trailer</a> · ` : ''}<a target="_blank" rel="noopener" href="https://steamdb.info/app/${r.id}/">SteamDB</a> · <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((g.name || '') + ' gameplay')}">YouTube</a> · <a target="_blank" rel="noopener" href="https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}">Bilibili</a></td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">Không có.</td></tr>'}
@@ -1261,9 +1272,9 @@
       ${row('Cơ chế', (g) => g.mechs.map((x) => `<span class="tag">${esc(x)}</span>`).join('') || '–')}
       ${row('Hạng tốt nhất hôm nay', (g) => (g.b.now ? `<b>#${g.b.now}</b> (${g.b.charts} bảng)` : '–'))}
       ${row('Thay đổi so với hôm trước', (g) => (g.b.now && g.b.prev ? (g.b.prev - g.b.now > 0 ? `<span class="up">▲${g.b.prev - g.b.now}</span>` : g.b.prev - g.b.now < 0 ? `<span class="down">▼${g.b.now - g.b.prev}</span>` : '–') : '–'))}
-      ${row('Rating', (g) => (g.a.sc ? g.a.sc.toFixed(2) + '★' : '–'))}
+      ${row('Rating (theo nước)', (g) => (g.a.sc ? `${g.a.sc.toFixed(2)}★ <span class="gd">${esc(ccName(ratingCc(g.a)))}</span>` : '–'))}
       ${row('Số đánh giá', (g) => fmt(g.a.rv))}
-      ${row('Lượt cài (mốc Google)', (g) => (g.a.inst ? fmt(g.a.inst) + '+' : '–'))}
+      ${row('Lượt cài (Google Play)', (g) => (g.a.inst ? '≈' + fmt(g.a.inst) : '–'))}
       ${row('Đánh giá mới/ngày', (g) => (g.mom != null ? fmt(g.mom) : '–'))}
       ${row('≈ Lượt tải/ngày (thô)', (g) => (g.dl ? fmt(g.dl) : '–'))}
       ${row('Quảng cáo đang chạy / tổng', (g) => `${g.myAds.filter((x) => x.active).length} / ${g.myAds.length}`)}
@@ -1360,12 +1371,12 @@
     const x = ng || pn;
     if (!x) return;
     const st = k.split(':')[0], id = k.slice(st.length + 1);
-    const url = x.url || (st === 'gplay' ? `https://play.google.com/store/apps/details?id=${id}` : `https://apps.apple.com/us/app/id${id}`);
+    const url = storeUrl(k, x.rc || 'us');
     $('#modal-body').innerHTML = `<div class="row" style="gap:14px">${icon(x.icon)}<div><h2 style="margin:0;font-size:18px">${esc(x.title)}</h2><div class="gd">${esc(x.dev || x.seed || '')} · ${STORE_NAME[st]}</div></div>
       <div style="margin-left:auto" class="row"><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Mở trên store ↗</a>
       <a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(x.title + ' gameplay')}">▶ Gameplay</a>${followBtn(st, x.devId, x.dev)}${watchBtn(k, x.title)}${compareBtn(k)}</div></div>
-      <div class="kv"><div><b>${dmy(x.rel || x.released)}</b><span>Ngày phát hành</span></div><div><b>${x.installs ? fmt(x.installs) + '+' : '–'}</b><span>Lượt cài</span></div>
-      <div><b>${fmt(x.ratings)}</b><span>Đánh giá</span></div><div><b>${x.score ? x.score.toFixed(2) + '★' : '–'}</b><span>Rating</span></div>
+      <div class="kv"><div><b>${dmy(x.rel || x.released)}</b><span>Ngày phát hành</span></div><div><b>${x.installs ? '≈' + fmt(x.installs) : '–'}</b><span>Lượt cài</span></div>
+      <div><b>${fmt(x.ratings)}</b><span>Đánh giá</span></div><div><b>${x.score ? x.score.toFixed(2) + '★' : '–'}</b><span>Rating (${esc(ccName(x.rc || 'us'))})</span></div>
       <div><b>${x.momentum ?? '–'}</b><span>Đà tăng (phân vị)</span></div><div><b>${esc(x.foundBy || 'NPH theo dõi')}</b><span>Tìm thấy qua</span></div></div>
       <p class="gd">Game này chưa vào bảng xếp hạng nào nên chưa có biểu đồ hạng.</p>`;
     $('#modal').hidden = false;
@@ -1402,7 +1413,7 @@
     const statSeries = st.length > 1 ? `<h3 style="font-size:14px;margin:18px 0 4px">Số đánh giá</h3>${lineChart([{ name: 'Đánh giá', vals: st.map((s) => s[2] || 0) }], st.map((s) => s[0]), { h: 160, invert: false })}` : '';
     $('#modal-body').innerHTML = `
       <div class="row" style="gap:14px">${icon(a.i)}<div><h2 style="margin:0;font-size:18px">${esc(a.t)}</h2><div class="gd">${esc(a.d || '')} · ${STORE_NAME[store(k)]} ${g ? `<span class="tag">${esc(window.GENRE_NAME[g])}</span>` : ''}</div></div>
-        <div style="margin-left:auto" class="row"><a class="btn" target="_blank" rel="noopener" href="${esc(a.u)}">Mở trên store ↗</a>
+        <div style="margin-left:auto" class="row"><a class="btn" target="_blank" rel="noopener" href="${esc(storeUrl(k, ratingCc(a)))}">Mở trên store ↗</a>
         <a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent((a.t || '') + ' gameplay')}">▶ Gameplay</a>
         <a class="btn" target="_blank" rel="noopener" href="https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(a.t || '')}&search_type=keyword_unordered">Meta Ads ↗</a>
         ${followBtn(store(k), a.di, a.d)}${watchBtn(k, a.t)}${compareBtn(k)}</div></div>
@@ -1418,9 +1429,9 @@
           <div class="b gd">${esc(ADSRC[x.source] || x.source)} · ${x.days} ngày · điểm ${x.score}<br>${x.active ? '🟢 đang chạy' : '⏹ đã dừng'} · <a target="_blank" rel="noopener" href="${esc(x.libraryUrl)}">↗</a></div></div>`).join('')}</div>` : ''}
       <div class="kv">
         <div><b>${dmy(a.rel)}</b><span>Ngày phát hành</span></div>
-        <div><b>${a.inst ? fmt(a.inst) + '+' : '–'}</b><span>Installs</span></div>
+        <div title="Google Play chỉ hiện mốc làm tròn (vd 1M+); đây là số chi tiết trong mã trang"><b>${a.inst ? '≈' + fmt(a.inst) : '–'}</b><span>Lượt cài${a.inst && a.upd ? ` (${dmy(a.upd)})` : ''}</span></div>
         <div><b>${fmt(a.rv)}</b><span>Số đánh giá</span></div>
-        <div><b>${a.sc ? a.sc.toFixed(2) + '★' : '–'}</b><span>Rating</span></div>
+        <div title="Mỗi nước có rating riêng, nên có thể khác trang store bạn đang xem"><b>${a.sc ? a.sc.toFixed(2) + '★' : '–'}</b><span>Rating (${esc(ccName(ratingCc(a)))})</span></div>
         <div><b>${mom != null ? '+' + fmt(mom) : '–'}</b><span>Đánh giá mới/ngày</span></div>
         <div><b>${estDl(a) ? '≈' + fmt(estDl(a)) : '–'}</b><span>Lượt tải/ngày (ước lượng thô)</span></div>
         <div><b>${dmy(a.first)}</b><span>Lần đầu thấy trong bảng</span></div>

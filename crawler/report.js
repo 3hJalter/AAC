@@ -20,7 +20,7 @@ let AIM = {};
 const mech = (key, title) => [...new Set([...mechanicsOf(title), ...(AIM[key] || [])])];
 
 async function chartSignals(apps) {
-  const per = Object.fromEntries(MECHANICS.map((m) => [m.key, { charted: new Map(), top100Now: new Set(), top100Week: new Set(), climbers: [], newTop50: 0, pubs: new Set(), bigPubs: new Set() }]));
+  const per = Object.fromEntries(MECHANICS.map((m) => [m.key, { charted: new Map(), top100Now: new Set(), top100Cmp: new Set(), top100Week: new Set(), climbers: [], newTop50: 0, pubs: new Set(), bigPubs: new Set() }]));
   const multi = {};
   const info = {}; // key -> { best:{rank,ck,cc}, cats:Set, t100:boolean, t100w:boolean, us100:boolean }
   let latest = null, weekDate = null, prevDate = null, days = 0;
@@ -32,30 +32,33 @@ async function chartSignals(apps) {
     const w = idxAtOrBefore(h.dates, new Date(Date.parse(latest) - 7 * 864e5).toISOString().slice(0, 10));
     weekDate = w >= 0 ? h.dates[w] : null;
     for (const [ck, chart] of Object.entries(h.charts)) {
+      // bảng vừa thêm chưa có ngày trước / tuần trước: không tính "mới vào" hay ±7 ngày, tránh nhảy số giả
+      const ranks = Object.values(chart);
+      const hasPrev = p >= 0 && ranks.some((r) => r[p]), hasWeek = w >= 0 && ranks.some((r) => r[w]);
       for (const [k, arr] of Object.entries(chart)) {
         const a = apps[k]; if (!a || a.ng) continue;
         {
           const now0 = arr[i] || 0, wk0 = w >= 0 ? arr[w] || 0 : 0;
-          const o = (info[k] ||= { best: null, cats: new Set(), t100: false, t100w: false, us100: false });
+          const o = (info[k] ||= { best: null, cats: new Set(), t100: false, t100c: false, t100w: false, us100: false });
           const cat = ck.split('.')[1];
           if (now0) {
             if (cat && cat !== 'all') o.cats.add(cat);
             if (!o.best || now0 < o.best.rank) o.best = { rank: now0, ck, cc: c.code };
-            if (now0 <= 100) { o.t100 = true; if (c.code === 'us') o.us100 = true; }
+            if (now0 <= 100) { o.t100 = true; if (hasWeek) o.t100c = true; if (c.code === 'us') o.us100 = true; }
           }
           if (wk0 && wk0 <= 100) o.t100w = true;
         }
         const ms = (a._m ||= mech(k, a.t));
         if (!ms.length && !(c.code === 'us')) continue;
         const now = arr[i] || 0, prev = p >= 0 ? arr[p] || 0 : 0, week = w >= 0 ? arr[w] || 0 : 0;
-        const isClimb = now && prev && prev - now >= 10, isNew = now && now <= 50 && p >= 0 && !prev;
+        const isClimb = now && prev && prev - now >= 10, isNew = now && now <= 50 && hasPrev && !prev;
         if (c.code === 'us' && (isClimb || isNew)) (multi[k] ||= []).push({ ck, delta: isNew ? null : prev - now, now, prev });
         for (const mk of ms) {
           const s = per[mk];
           if (now) {
             const best = s.charted.get(k);
             if (!best || now < best.rank) s.charted.set(k, { key: k, rank: now, ck, cc: c.code });
-            if (now <= 100) s.top100Now.add(k);
+            if (now <= 100) { s.top100Now.add(k); if (hasWeek) s.top100Cmp.add(k); }
             if (now <= 50 && a.d) { s.pubs.add(a.d.toLowerCase()); if (BIG_PUBS.test(a.d)) s.bigPubs.add(a.d); }
           }
           if (week && week <= 100) s.top100Week.add(k);
@@ -68,7 +71,8 @@ async function chartSignals(apps) {
   return { per, multi, info, latest, prevDate, weekDate, days };
 }
 
-function norm(values) { const mx = Math.max(...values, 0); return values.map((v) => (mx > 0 ? v / mx : 0)); }
+// use[i] = false: không lấy giá trị đó làm mốc 100% (cơ chế noPropose), để nhóm ngoài tầm không kéo thấp điểm các cơ chế khác
+function norm(values, use) { const mx = Math.max(...values.filter((_, i) => use[i]), 0); return values.map((v) => (mx > 0 ? Math.min(1, v / mx) : 0)); }
 
 async function aiNarrative(report) {
   if (!aiEnabled()) return null;
@@ -108,6 +112,7 @@ export async function buildReport(date) {
   AIM = await readJSON('ai-mechanics.json', {});
 
   const { per, multi, info, latest, prevDate, weekDate, days } = await chartSignals(apps);
+  const steamIds = [...new Set(['topsellers', 'puzzle-top', 'puzzle-new', 'idler-top', 'idler-new', 'incremental-top', 'incremental-new', 'manage-top', 'manage-new'].flatMap((b) => steam.boards?.[b]?.ids || []))];
   const rows = MECHANICS.map((m) => {
     const s = per[m.key];
     const newG = ng.items.filter((x) => mech(x.key, x.title).includes(m.key));
@@ -115,8 +120,8 @@ export async function buildReport(date) {
     const devs = new Set(newG.map((x) => (x.dev || '').toLowerCase())).size;
     const adItems = (ads.items || []).filter((x) => mech(`${x.store}:${x.appId}`, x.gameName || '').includes(m.key));
     const cnItems = (cn.aggregate || []).slice(0, 150).filter((g) => m.cn?.test(`${g.title} ${(g.tags || []).map((t) => t.zh).join(' ')}`) || PUZZLE_TO_MECH[g.puzzle] === m.key);
-    const steamIds = new Set([...(steam.boards?.['puzzle-top']?.ids || []), ...(steam.boards?.['puzzle-new']?.ids || []), ...(steam.boards?.topsellers?.ids || [])]);
-    const steamHits = [...steamIds].filter((id) => { const g = steam.games?.[id]; return g && g.tags?.length && m.en.test(`${g.name} ${(g.tags || []).join(' ')}`); }).length;
+    // chặn ở 10 để cơ chế có bảng Steam riêng (vd Management) không lấn át các cơ chế khác
+    const steamHits = Math.min(10, steamIds.filter((id) => { const g = steam.games?.[id]; return g?.tags?.length && (m.steam?.some((t) => g.tags.includes(t)) || m.en.test(`${g.name} ${g.tags.join(' ')}`)); }).length);
     const charted = [...s.charted.values()].sort((a, b) => a.rank - b.rank);
     const climbers = s.climbers.sort((a, b) => b.delta - a.delta);
     const examples = [];
@@ -126,8 +131,8 @@ export async function buildReport(date) {
     for (const g of cnItems.slice(0, 1)) examples.push({ text: `TQ: ${g.titleVi || g.title} (${g.title}) – hạng tổng hợp #${g.rank}` });
     return {
       key: m.key, name: m.name, hook: m.hook, twists: m.twists, monet: m.monet, feasibility: feasibility(m),
-      build: m.build, control: m.control, portrait: m.portrait, meta: m.meta, art: m.art, threeD: m.threeD, re: m.en.source, reCn: m.cn?.source || null,
-      inCharts: s.charted.size, top100: s.top100Now.size, top100Delta: weekDate && weekDate !== latest ? s.top100Now.size - s.top100Week.size : null,
+      build: m.build, control: m.control, portrait: m.portrait, meta: m.meta, art: m.art, threeD: m.threeD, noPropose: !!m.noPropose, re: m.en.source, reCn: m.cn?.source || null,
+      inCharts: s.charted.size, top100: s.top100Now.size, top100Delta: weekDate && weekDate !== latest ? s.top100Cmp.size - s.top100Week.size : null,
       climbers: climbers.length, newTop50: s.newTop50, presence: charted.reduce((acc, c) => acc + (201 - c.rank) / 200, 0),
       newGames: newG.length, hotNewGames: hot.length, cloneDevs: devs, activeAds: adItems.filter((x) => x.active).length, newAds: adItems.filter((x) => x.isNew).length,
       china: cnItems.length, steam: steamHits, pubs: s.pubs.size, bigPubs: [...s.bigPubs].slice(0, 4), examples,
@@ -135,7 +140,8 @@ export async function buildReport(date) {
     };
   });
   // chuẩn hoá & điểm
-  const N = (f) => norm(rows.map(f));
+  const use = rows.map((r) => !r.noPropose);
+  const N = (f) => norm(rows.map(f), use);
   const nClimb = N((r) => r.climbers), nDelta = N((r) => Math.max(0, r.top100Delta || 0)), nNew50 = N((r) => r.newTop50), nPres = N((r) => r.presence);
   // tỷ lệ game mới có đà tăng cao (cần ≥5 game) để nhóm nhỏ nhưng nóng không bị lấn át bởi nhóm rộng
   const nHotAbs = N((r) => r.hotNewGames), nHotRatio = N((r) => (r.newGames >= 5 ? r.hotNewGames / r.newGames : 0));
@@ -151,7 +157,7 @@ export async function buildReport(date) {
   rows.sort((a, b) => b.score - a.score);
 
   // đề xuất: top 5 có đủ bằng chứng
-  const proposals = rows.filter((r) => r.inCharts >= 2 || r.newGames >= 3).slice(0, 5).map((r) => {
+  const proposals = rows.filter((r) => !r.noPropose && (r.inCharts >= 2 || r.newGames >= 3)).slice(0, 5).map((r) => {
     const why = [];
     if (r.climbers) why.push(`${r.climbers} lượt tăng hạng ≥10 bậc so với hôm trước`);
     if (r.top100Delta) why.push(`${r.top100Delta > 0 ? '+' : ''}${r.top100Delta} game trong top 100 so với 7 ngày trước`);
@@ -242,7 +248,7 @@ export async function buildReport(date) {
     L.push('', `### ${i + 1}. ${p.name} – ${p.score} điểm (cơ hội ${p.opportunity}, khả thi ${p.feasibility}, kiếm tiền: ${p.monet})`, p.hook);
     L.push(...p.why.map((w) => `- Vì sao: ${w}`), ...p.examples.map((e) => `- Ví dụ: ${e.text}`), ...p.risks.map((w) => `- Rủi ro: ${w}`), `- Hướng biến tấu: ${p.twists.join('; ')}`);
   });
-  L.push('', '## Bảng tín hiệu 23 cơ chế', '', '| Cơ chế | Điểm | Cơ hội | Khả thi | Game trong chart | Top100 ±7 ngày | Tăng hạng | Game mới (nóng) | Studio clone | TQ | QC đang chạy |', '|---|---|---|---|---|---|---|---|---|---|---|');
+  L.push('', '## Bảng tín hiệu theo cơ chế', '', '| Cơ chế | Điểm | Cơ hội | Khả thi | Game trong chart | Top100 ±7 ngày | Tăng hạng | Game mới (nóng) | Studio clone | TQ | QC đang chạy |', '|---|---|---|---|---|---|---|---|---|---|---|');
   for (const m of rows) L.push(`| ${m.name} | ${m.score} | ${m.opportunity} | ${m.feasibility} | ${m.inCharts} | ${m.top100Delta ?? '–'} | ${m.climbers} | ${m.newGames} (${m.hotNewGames}) | ${m.cloneDevs} | ${m.china} | ${m.activeAds} |`);
   L.push('', '## Game tiêu biểu theo cơ chế (top 5 mỗi cơ chế)');
   for (const m of rows.slice(0, 12)) L.push(`- **${m.name}**: ${m.topGames.slice(0, 5).map((g) => `${g.title} #${g.rank} (${g.chart}, ${g.cc})`).join('; ') || 'không có'}`);

@@ -1,4 +1,4 @@
-// Phân loại thống nhất 2 cấp cho mọi tab: THỂ LOẠI (cấp 1) → CƠ CHẾ (cấp 2, 23 cơ chế trong mechanics.js).
+// Phân loại thống nhất 2 cấp cho mọi tab: THỂ LOẠI (cấp 1) → CƠ CHẾ (cấp 2, danh sách trong mechanics.js).
 // Một game có 1 thể loại chính (g) và có thể thêm thể loại phụ (s) – ví dụ "Match-3 RPG" = puzzle + rpg.
 import { MECHANICS, mechanicsOf } from './mechanics.js';
 
@@ -7,6 +7,7 @@ export const GENRES = [
   { key: 'casual', name: 'Casual / Hyper-casual' },
   { key: 'arcade', name: 'Arcade / hành động nhẹ' },
   { key: 'idle', name: 'Idle / Mô phỏng / Tycoon' },
+  { key: 'lifesim', name: 'Life sim / lái xe 3D' },
   { key: 'rpg', name: 'RPG / Roguelike' },
   { key: 'strategy', name: 'Chiến thuật / SLG / Thủ thành' },
   { key: 'card', name: 'Thẻ bài / Board' },
@@ -22,7 +23,7 @@ const GKEYS = new Set(GENRES.map((g) => g.key));
 export const MECH_GENRE = {
   arrow: 'puzzle', screw: 'puzzle', yarn: 'puzzle', goodsort: 'puzzle', tidy: 'puzzle', jam: 'puzzle', colorsort: 'puzzle',
   tile: 'puzzle', block: 'puzzle', merge: 'puzzle', match3: 'puzzle', number: 'puzzle', find: 'puzzle', draw: 'puzzle',
-  brain: 'puzzle', coloring: 'puzzle', hole: 'arcade', pathrpg: 'rpg', survivor: 'rpg', idle: 'idle', solitaire: 'card',
+  brain: 'puzzle', coloring: 'puzzle', hole: 'arcade', pathrpg: 'rpg', survivor: 'rpg', idle: 'idle', clicker: 'idle', idlerpg: 'idle', shop: 'idle', farm: 'idle', lifesim: 'lifesim', solitaire: 'card',
   casino: 'card', word: 'word',
 };
 
@@ -64,7 +65,7 @@ const STEAM_RULES = [
   [/^(roguelike|roguelite|rpg|action rpg|jrpg|dungeon crawler|turn-based rpg)$/i, 'rpg'],
   [/^(strategy|tower defense|rts|4x|grand strategy|city builder)$/i, 'strategy'],
   [/^(card game|deckbuilding|card battler|board game)$/i, 'card'],
-  [/^(simulation|idler|clicker|management|life sim|farming sim|automation)$/i, 'idle'],
+  [/^(simulation|idler|clicker|management|life sim|farming sim|automation|incremental|shop keeper|colony sim)$/i, 'idle'],
   [/^(casual|cozy|relaxing)$/i, 'casual'],
   [/^(fps|shooter|action|moba|battle royale|hack and slash|fighting)$/i, 'action'],
   [/^(racing|sports|football|soccer)$/i, 'sport'],
@@ -90,6 +91,8 @@ export function classify({ title = '', storeGenres = [], chartCats = [], mechs =
   const SPECIFIC = ['casino', 'rpg', 'strategy', 'sport', 'action', 'card', 'word', 'idle'];
   let g = store.find((x) => SPECIFIC.includes(x)) || fromMech[0] || store[0] || chartCats.find((c) => GKEYS.has(c)) || fromTitle[0] || 'other';
   if (g === 'casual' && fromMech[0]) g = fromMech[0];
+  // store xếp cả game lái xe / đóng vai 3D vào "Simulation": tách khỏi idle nếu không có cơ chế nào khác
+  if (g === 'idle' && m.length && m.every((k) => k === 'lifesim')) g = 'lifesim';
   for (const x of [...store, ...fromMech, ...fromTitle, ...chartCats]) if (GKEYS.has(x) && x !== g) set.add(x);
   // casual/arcade là nhãn chung: chỉ giữ làm phụ khi không có gì cụ thể hơn
   return { g, s: [...set].slice(0, 3), m };

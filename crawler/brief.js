@@ -25,12 +25,11 @@ export function fitOf({ key, title, dev, genre }, mechOf) {
   const P = getProfile();
   const mechs = mechOf(key, title || '').filter((k) => MECH[k] && feasibility(MECH[k]) >= P.minFeasibility && MECH[k].build <= P.maxBuild && !P.hides.includes(k));
   const g = genre || '';
+  const lifesim = mechOf(key, title || '').includes('lifesim'); // lái xe / đóng vai 3D: ngoài tầm làm một mình
   const devL = (dev || '').toLowerCase();
   const onlyJam = mechs.length === 1 && mechs[0] === 'jam';
-  const fit = !!mechs.length && !BIG_PUBS.test(dev || '') && !P.excludeDevs.some((x) => devL.includes(x.toLowerCase()))
+  const fit = !!mechs.length && !lifesim && !BIG_PUBS.test(dev || '') && !P.excludeDevs.some((x) => devL.includes(x.toLowerCase()))
     && !(g && !OK_GENRE.test(g) && BAD_GENRE.test(g)) && !(onlyJam && /simulat|racing|driving/i.test(`${g} ${title}`))
-    // game mô phỏng 3D kiểu "life simulator / driving / open world" chỉ khớp idle: không phải idle tycoon thật
-    && !(/simulat/i.test(g) && !OK_GENRE.test(g) && mechs.every((m) => m === 'idle' || m === 'jam') && !/idle|tycoon|clicker|merge/i.test(title || ''))
     && !/casino|slots?\b|poker|bingo/i.test(`${title} ${g}`);
   return { fit, mechs };
 }
@@ -88,7 +87,7 @@ export async function buildBrief({ date, apps, ng, ads, rows, historyDays, pins 
   });
 
   // 2) phân làn cơ chế
-  const laneRows = (lane) => rows.filter((r) => lanes[r.key].lane === lane);
+  const laneRows = (lane) => rows.filter((r) => !r.noPropose && lanes[r.key].lane === lane);
   const green = laneRows('green').sort((a, b) => lanes[b.key].ratio - lanes[a.key].ratio).slice(0, 3).map((r) => ({
     key: r.key, name: r.name, examples: examplesOf(r.key),
     reason: `${r.hotNewGames}/${r.newGames} game mới đang tăng mạnh (gấp ${(lanes[r.key].ratio / BASE_HOT).toFixed(1).replace('.', ',')} lần mức chung), chỉ ${r.cloneDevs} studio làm, chưa có NPH lớn`,
