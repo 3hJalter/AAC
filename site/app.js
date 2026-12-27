@@ -71,6 +71,8 @@
     try {
       const r = await fetch(`data/${p}?v=${encodeURIComponent(ver())}`);
       D.cache[p] = r.ok ? await r.json() : null;
+      // icon game Trung Quốc: dùng bản đã lưu kèm trang, vì máy chủ gốc hay chặn trang nước ngoài
+      if (p === 'china.json' && D.cache[p]) for (const x of [...(D.cache[p].aggregate || []), ...Object.values(D.cache[p].boards || {}).flat()]) if (x.li) x.icon = 'data/' + x.li;
     } catch { D.cache[p] = null; }
     return D.cache[p];
   }
@@ -115,7 +117,7 @@
   }
   const chk = (path, label) => `<label class="chk"><input type="checkbox" data-k="${path}" ${getP(path) ? 'checked' : ''}> ${esc(label)}</label>`;
   const search = (path, ph) => `<label class="field"><span>Tìm</span><input type="search" data-k="${path}" value="${esc(getP(path))}" placeholder="${esc(ph)}"></label>`;
-  const icon = (src, cls = '') => `<img class="icon ${cls}" loading="lazy" src="${esc(src || '')}" alt="" onerror="this.style.visibility='hidden'">`;
+  const icon = (src, cls = '') => `<img class="icon ${cls}" loading="lazy" src="${esc(src || '')}" alt="">`;
   const moreBtn = (id, total, shown) => total > shown ? `<div class="more"><button class="btn" data-more="${id}">Xem thêm (${total - shown})</button></div>` : '';
   const lim = (id, def) => more[id] || def;
 
@@ -171,6 +173,22 @@
     const m = e.target; if (m.tagName !== 'IMG' || !m.matches('.art, .icon.lg') || m.dataset.b) return;
     const src = m.getAttribute('src'); m.dataset.b = 1; if (!BIG[src]) return;
     const n = new Image(); n.onload = () => { m.src = n.src; }; n.src = bigUrl(BIG[src]);
+  }, true);
+  // Ảnh ở máy chủ khác có thể bị chặn khi biết trang nào gọi: thử lại một lần không gửi nguồn.
+  // Vẫn hỏng thì lần lượt dùng icon của game (data-alt), rồi ô màu có chữ cái đầu của tên.
+  const firstChar = (t) => (String(t || '').replace(/^\d+\.\s+/, '').match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
+  const letter = (name, cls) => `<span class="${cls} ltr" aria-hidden="true">${esc(firstChar(name))}</span>`;
+  const noPic = (icon, name) => (icon ? `<img class="ic" loading="lazy" src="${esc(icon)}" alt="">` : letter(name, 'ic'));
+  document.addEventListener('error', (e) => {
+    const m = e.target; if (m.tagName !== 'IMG' || !m.isConnected) return;
+    const src = m.getAttribute('src');
+    if (/^https?:/.test(src || '') && !m.dataset.r) { m.dataset.r = 1; m.referrerPolicy = 'no-referrer'; m.src = src.replace(/^http:/, 'https:'); return; }
+    const im = m.closest('.shot .im');
+    if (im) { const name = im.parentNode.querySelector('h3')?.textContent; m.insertAdjacentHTML('afterend', noPic(m.classList.contains('ic') ? '' : m.dataset.alt, name)); m.remove(); return; }
+    const link = m.closest('.shots a'); if (link) { link.remove(); return; }
+    if (!m.classList.contains('icon') || m.closest('.ics')) { m.remove(); return; }
+    const name = m.closest('.li, .tname, .tile, .dh, .card, .ref-h, .gr')?.querySelector('.gt, h2, h3, a')?.textContent;
+    m.outerHTML = letter(name, m.className);
   }, true);
   const paintAll = (root) => root.querySelectorAll('[data-hk]').forEach(paint);
   document.addEventListener('load', (e) => {
@@ -503,7 +521,7 @@
   DT.cnb = async (ref) => { const d = await load('china.json'); const i = ref.lastIndexOf('|'); const g = d.boards[ref.slice(0, i)]?.find((x) => x.rank === +ref.slice(i + 1)); return g && cnDetail(d, g); };
 
   // thẻ có ảnh lớn; bấm vào ảnh (imAt) có thể khác bấm vào thẻ (at)
-  const shot = ({ key, img, title, line, at, imAt, play }) => `<article class="tile shot" data-hk="${esc(key)}" ${press(at)}><div class="im" ${imAt || ''}>${img ? `<img loading="lazy" src="${esc(img)}" alt="" onerror="this.remove()">` : ''}${play ? `<span class="play">${esc(play)}</span>` : ''}</div><h3>${esc(title)}</h3>${line ? `<p>${esc(line)}</p>` : ''}</article>`;
+  const shot = ({ key, img, alt, title, line, at, imAt, play }) => `<article class="tile shot" data-hk="${esc(key)}" ${press(at)}><div class="im" ${imAt || ''}>${img ? `<img loading="lazy" src="${esc(img)}" data-alt="${esc(alt || '')}" alt="">` : noPic(alt, title)}${play ? `<span class="play">${esc(play)}</span>` : ''}</div><h3>${esc(title)}</h3>${line ? `<p>${esc(line)}</p>` : ''}</article>`;
   function steamCards(list, total) {
     const says = (r) => [r.g.reviews ? `${r.g.pct}% khen` : 'Chưa có đánh giá', r.g.price].filter(Boolean).join(', ');
     return `<div class="shots-g">${list.slice(0, 12).map((r) => shot({ key: r.id, img: r.g.img, title: `${r.rank}. ${r.g.name || r.id}`, line: says(r), at: `data-dt="st|${esc(r.id)}"` })).join('')}</div>
@@ -515,7 +533,7 @@
     const peak = on.find((x) => x.B.peak)?.B.peak[id], weeks = on.find((x) => x.B.weeks)?.B.weeks[id];
     return { key: id, title: g.name || id, sub: [g.dev, g.pub !== g.dev && g.pub].filter(Boolean).join(', '),
       acts: `${ext(`https://store.steampowered.com/app/${id}/`, 'Mở trên Steam', 'primary')}${g.trailer ? `<button class="btn" data-mp4="${esc(g.trailer)}">Xem trailer</button>` : ''}${ext(`https://steamdb.info/app/${id}/`, 'SteamDB')}${ext(ytUrl((g.name || '') + ' gameplay'), 'YouTube')}${ext(`https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}`, 'Bilibili')}`,
-      body: `${g.img ? `<img class="banner" src="${esc(g.img)}" alt="" onerror="this.remove()">` : ''}${kv([['Người chơi khen', g.reviews ? `${g.pct}%` : '–'], ['Số đánh giá', fmt(g.reviews)], ['Giá', `${esc(g.price || '–')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}`], ['Phát hành', esc(g.rel || '–')], peak != null && ['Đỉnh người chơi hôm qua', fmt(peak)], weeks != null && ['Số tuần trên bảng bán chạy', weeks]])}
+      body: `${g.img ? `<img class="banner" src="${esc(g.img)}" alt="">` : ''}${kv([['Người chơi khen', g.reviews ? `${g.pct}%` : '–'], ['Số đánh giá', fmt(g.reviews)], ['Giá', `${esc(g.price || '–')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}`], ['Phát hành', esc(g.rel || '–')], peak != null && ['Đỉnh người chơi hôm qua', fmt(peak)], weeks != null && ['Số tuần trên bảng bán chạy', weeks]])}
         ${g.desc ? `<p>${esc(g.desc)}</p>` : ''}<div class="chips">${(g.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
         <h3>Đang nằm trong bảng</h3>${rows(on.map((x) => rowItem({ n: x.n, t: x.b.name, v: x.B.prev === undefined ? '' : x.B.prev?.[id] == null ? move(0, true) : move(x.B.prev[id] - x.n) })))}` };
   };
@@ -752,7 +770,7 @@
       ${sel('vid.src', [['', 'Mọi nguồn'], ...srcs.map((s) => [s, `${s} (${d.items.filter((x) => x.source === s).length})`])], 'Nguồn')}
       ${sel('vid.mech', [['', 'Mọi cơ chế'], ...mechOpts], 'Cơ chế')} ${search('vid.q', 'Tên game…')} ${chk('vid.onlyChart', 'Chỉ game đang trong chart')} ${chk('vid.onlyNew', 'Chỉ mới thấy')}</div>
       <p class="desc">${list.length} playable từ trang công khai của các studio, cập nhật ${dmy(d.updated)}. Chưa gồm quảng cáo đang chạy trên AppLovin hay Unity vì nguồn đó trả phí.</p>
-      <div class="shots-g">${list.slice(0, L).map((x) => shot({ key: x.name, img: x.thumb || x.icon, title: x.name, line: `${x.source}${x.chart ? `, game đang ở #${x.chart.rank}` : ''}${x.isNew ? ', mới thấy' : ''}`, imAt: `data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}"`, play: 'Chơi thử', at: x.chart ? `data-app="${esc(x.chart.key)}"` : `data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}"` })).join('')}</div>
+      <div class="shots-g">${list.slice(0, L).map((x) => shot({ key: x.name, img: x.thumb, alt: D.apps[x.chart?.key]?.i || x.icon, title: x.name, line: `${x.source}${x.chart ? `, game đang ở #${x.chart.rank}` : ''}${x.isNew ? ', mới thấy' : ''}`, imAt: `data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}"`, play: 'Chơi thử', at: x.chart ? `data-app="${esc(x.chart.key)}"` : `data-playable="${esc(x.url)}" data-land="${x.landscape ? 1 : 0}"` })).join('')}</div>
       ${moreBtn('pl', list.length, L)}`;
   }
   async function vVideos() {
@@ -873,7 +891,7 @@
       ${!S.full ? (rows_.length ? steamCards(rows_, rows_.length) : '<div class="empty">Không có.</div>') : `<table><thead><tr><th class="num">#</th><th class="num">Đổi</th><th>Game</th><th>Tag</th><th class="num">Đánh giá</th><th>Phát hành</th><th class="num">Giá</th>${b.peak ? '<th class="num">Đỉnh người chơi</th>' : ''}<th></th></tr></thead><tbody>
       ${rows_.map((r) => { const g = r.g; const dd = r.prev ? r.prev - r.rank : null; return `<tr>
         <td class="num"><b>${r.rank}</b></td><td class="num">${r.prev === undefined ? '' : r.prev == null ? '<span class="pill nw">MỚI</span>' : dd > 0 ? `<span class="up">▲${dd}</span>` : dd < 0 ? `<span class="down">▼${-dd}</span>` : '–'}</td>
-        <td><div class="tname"><img loading="lazy" src="${esc(g.img)}" style="width:110px;border-radius:5px" alt="" onerror="this.style.visibility='hidden'"><div><a target="_blank" rel="noopener" href="https://store.steampowered.com/app/${r.id}/">${esc(g.name || r.id)}</a><div class="gd">${esc(g.dev || '')}${g.pub && g.pub !== g.dev ? ' · ' + esc(g.pub) : ''}</div></div></div></td>
+        <td><div class="tname"><img loading="lazy" src="${esc(g.img)}" style="width:110px;border-radius:5px" alt=""><div><a target="_blank" rel="noopener" href="https://store.steampowered.com/app/${r.id}/">${esc(g.name || r.id)}</a><div class="gd">${esc(g.dev || '')}${g.pub && g.pub !== g.dev ? ' · ' + esc(g.pub) : ''}</div></div></div></td>
         <td>${(g.tags || []).slice(0, 4).map((t) => `<span class="tag gray">${esc(t)}</span>`).join('')}</td>
         <td class="num ${!g.reviews ? '' : g.pct >= 80 ? 'up' : g.pct < 60 ? 'down' : ''}">${g.reviews ? `${g.pct}%<div class="gd">${fmt(g.reviews)} đánh giá</div>` : '–<div class="gd">chưa có đánh giá</div>'}</td>
         <td class="gd">${esc(g.rel || '')}</td><td class="num">${esc(g.price || '')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}</td>
@@ -1065,7 +1083,7 @@
     const notes = [c && `Core: ${c.core}\nMeta: ${c.meta}\nKhác biệt: ${c.different}`, d.gap && `Khoảng trống: ${d.gap}`, d.against && `Lý do không nên làm: ${d.against}`, e && `Thử: ${e.build}\nĐo: ${e.measure}\nDừng khi: ${e.stop}`].filter(Boolean).join('\n');
     const ref = (g) => { const R = g.read || {}; return `<article class="ref">
       <div class="ref-h" ${gameLink(g)}>${icon(g.icon)}<div><div class="gt">${esc(g.title)}</div><div class="gd">${esc(g.dev || '')}${g.storeName ? `, ${esc(g.storeName)}` : ''}</div></div></div>
-      ${g.shots?.length ? `<div class="shots">${g.shots.slice(0, 4).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(u)}" alt="Ảnh store của ${esc(g.title)}" onerror="this.parentNode.remove()"></a>`).join('')}</div>` : ''}
+      ${g.shots?.length ? `<div class="shots">${g.shots.slice(0, 4).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(u)}" alt="Ảnh store của ${esc(g.title)}"></a>`).join('')}</div>` : ''}
       <p class="gd">${esc(g.note || '')}${g.rating?.count ? `. ${g.rating.count} đánh giá gần đây, trung bình ${String(g.rating.avg).replace('.', ',')}★` : ''}</p>
       ${R.core ? `<dl>${[['Core loop', R.core], ['Meta', R.meta], ['Kiếm tiền', R.money], ['Điểm khác', R.different], ['Người chơi chê', R.complaint]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : g.excerpt ? `<p class="gd clamp3">${esc(g.excerpt)}</p>` : ''}
       ${!R.core && g.topics?.length ? `<p class="gd">Bị chê nhiều nhất: ${g.topics.map((t) => `${esc(t.name.toLowerCase())} (${t.pct}%)`).join(', ')}</p>` : ''}
@@ -1296,7 +1314,7 @@
       <section class="section">${tiles([`<article class="tile plain half"><h3>Hướng biến tấu</h3><ul class="summary">${m.twists.map((q) => `<li>${esc(q)}</li>`).join('')}</ul></article>`, `<article class="tile plain half"><h3>${risks.length ? 'Rủi ro' : 'Khi làm một mình'}</h3><ul class="summary">${risks.map((q) => `<li>${esc(q)}</li>`).join('')}<li>Độ khó ${m.build}/5, art ${m.art}/3${m.threeD ? ', thường làm 3D' : ''}</li><li>Kiếm tiền: ${esc(m.monet)}</li></ul></article>`, chartCard('Số game trong top 100', s.top100), chartCard('Điểm cơ hội', s.opportunity)])}</section>
       <section class="section">${tiles([listTile('Game dẫn đầu', m.topGames.slice(0, 8).map((g) => rowItem({ at: `data-app="${esc(g.key)}"`, img: D.apps[g.key]?.i, t: g.title, s: ccName(g.cc), v: `#${g.rank}` })), { size: 'half' }), listTile('Game mới', newG.slice(0, 8).map((x) => rowItem({ at: `data-ng="${esc(x.key)}"`, img: x.icon, t: x.title, s: `${x.age} ngày`, v: ngShort(x) })), { size: 'half' })])}</section>
       ${adG.length ? `<section class="section"><h2>Quảng cáo</h2><div class="shots-g">${adG.map(adCard).join('')}</div></section>` : ''}
-      ${plG.length ? `<section class="section"><h2>Playable</h2><div class="shots-g">${plG.map((x) => shot({ key: x.name, img: x.thumb || x.icon, title: x.name, line: x.source, at: `data-playable="${esc(x.url)}"`, play: 'Chơi thử' })).join('')}</div></section>` : ''}`;
+      ${plG.length ? `<section class="section"><h2>Playable</h2><div class="shots-g">${plG.map((x) => shot({ key: x.name, img: x.thumb, alt: D.apps[x.chart?.key]?.i || x.icon, title: x.name, line: x.source, at: `data-playable="${esc(x.url)}"`, play: 'Chơi thử' })).join('')}</div></section>` : ''}`;
   }
   function watchMechBtn(k) { const pins = new Set(S.rep.pins || []); return `<button class="btn" data-pin="${esc(k)}">${pins.has(k) ? 'Bỏ ghim' : 'Ghim cơ chế'}</button>`; }
 
@@ -1369,13 +1387,13 @@
   /* ================= Đánh giá người chơi ================= */
   const mechName = (k) => (D.cache['reports/latest.json']?.mechanics || []).find((m) => m.key === k)?.name || k;
   const AD_PL = { TIKTOK: 'TikTok', FACEBOOK: 'Facebook', INSTAGRAM: 'Instagram', AUDIENCE_NETWORK: 'Audience Network', MESSENGER: 'Messenger', THREADS: 'Threads', GOOGLE: 'Google', APPSTORE_SEARCH_RESULTS: 'Kết quả tìm kiếm', APPSTORE_TODAY_TAB: 'Tab Today', APPSTORE_SEARCH_TAB: 'Tab tìm kiếm', APPSTORE_PRODUCT_PAGE: 'Trang sản phẩm' };
-  const adCard = (x) => shot({ key: x.game, img: x.thumb, title: x.gameName, line: `Chạy ${x.days} ngày${x.variants > 1 ? `, ${x.variants} bản` : ''}${x.active ? '' : ', đã dừng'}`, imAt: x.video ? `data-play="${esc(x.video)}"` : '', play: x.video ? 'Xem video' : '', at: `data-dt="ad|${esc(x.id)}"` });
+  const adCard = (x) => shot({ key: x.game, img: x.thumb, alt: D.apps[`${x.store}:${x.appId}`]?.i || x.icon, title: x.gameName, line: `Chạy ${x.days} ngày${x.variants > 1 ? `, ${x.variants} bản` : ''}${x.active ? '' : ', đã dừng'}`, imAt: x.video ? `data-play="${esc(x.video)}"` : '', play: x.video ? 'Xem video' : '', at: `data-dt="ad|${esc(x.id)}"` });
   DT.ad = async (id) => {
     const d = await load('ads.json'), x = d.items.find((q) => q.id === id); if (!x) return null;
     const k = `${x.store}:${x.appId}`;
     return { key: x.game, img: D.apps[k]?.i || x.icon, title: x.gameName, sub: `${d.sources[x.source] || x.source}, ${x.page || ''}`,
       acts: `${x.video ? `<button class="btn primary" data-play="${esc(x.video)}">Xem video</button>` : ''}${ext(x.libraryUrl, 'Mở thư viện quảng cáo')}<button class="btn" data-app="${esc(k)}">Số liệu của game</button><button class="btn" data-adgame="${esc(x.game)}">Mọi quảng cáo của game này</button>`,
-      body: `<div class="adfull">${x.thumb ? `<img src="${esc(x.thumb)}" alt="" onerror="this.remove()">` : ''}<div>${x.title && x.title !== x.gameName ? `<h3>${esc(x.title)}</h3>` : ''}${x.body ? `<p>${esc(soft(x.body))}</p>` : ''}
+      body: `<div class="adfull">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div>${x.title && x.title !== x.gameName ? `<h3>${esc(x.title)}</h3>` : ''}${x.body ? `<p>${esc(soft(x.body))}</p>` : ''}
         ${kv([['Số ngày chạy', x.days], ['Số bản nhân', x.variants], ['Hạng hiển thị', x.imprRank ? `#${x.imprRank} trên ${x.imprTotal}` : '–'], ['Điểm', x.score], ['Tình trạng', x.active ? 'Đang chạy' : 'Đã dừng'], ['Định dạng', esc(x.format || '–')], ['Bắt đầu', dmy(x.startDate)], ['Lần cuối thấy', x.active ? 'hôm nay' : dmy(x.endDate)]])}
         <p class="gd">Hiện ở: ${esc((x.platforms || []).map((p) => AD_PL[p] || p).join(', ') || 'không rõ')}.</p></div></div>` };
   };
