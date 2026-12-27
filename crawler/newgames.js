@@ -1,7 +1,7 @@
 // Tìm game MỚI PHÁT HÀNH trên từng store theo từ khoá thể loại (Mỹ) + "game tương tự" của Google Play.
 // Bắt được game trước khi lên chart. Phát hiện "kiểu game đang bị clone".
 import gplay from 'google-play-scraper';
-import { NEW_GAME_DAYS, NEWGAME_TERMS, NEWGAME_MAX_DETAILS, NEWGAME_SIMILAR, NEWGAME_COUNTRIES_IOS, NEWGAME_COUNTRIES_GPLAY, NEWGAME_RISING_DEVS } from './config.js';
+import { NEW_GAME_DAYS, NEWGAME_TERMS, NEWGAME_MAX_DETAILS, NEWGAME_SIMILAR, NEWGAME_COUNTRIES_IOS, NEWGAME_COUNTRIES_GPLAY, newgameTerms, NEWGAME_RISING_DEVS } from './config.js';
 import { fetchJSON, readJSON, writeJSON, pool, log, daysBetween, coreTitle } from './lib.js';
 
 const DAY = 86400e3;
@@ -19,14 +19,22 @@ async function iosSearch(term, cc = 'us') {
   return (j.results || []).filter((r) => (r.genreIds || []).includes('6014'));
 }
 
+export function recentSpeed(x) {
+  const gp = x.store === 'gplay';
+  const gain = gp ? x.installsGain : x.ratingsGain;
+  if (gain != null && x.gainDays >= 3) return Math.max(0, gain) / x.gainDays;
+  return (gp ? x.installsPerDay : x.ratingsPerDay) || 0;
+}
+
 export async function crawlNewGames(date, apps, chart) {
   const cache = await readJSON('newgames-cache.json', {}); // key -> {rel,t,d,...}; game cũ chỉ giữ {old:1}
   const cutoff = isoDay(Date.parse(date) - NEW_GAME_DAYS * DAY);
   const found = {}; // key -> term
   const errors = [];
+  const iosSeen = {}; // key -> { nước: { sc, rv } }
 
   // ---------- App Store: iTunes Search API trả luôn ngày phát hành ----------
-  const iosJobs = NEWGAME_COUNTRIES_IOS.flatMap((cc, ci) => (ci === 0 ? NEWGAME_TERMS : NEWGAME_TERMS.slice(0, 25)).map((term) => ({ term, cc })));
+  const iosJobs = NEWGAME_COUNTRIES_IOS.flatMap((cc, ci) => newgameTerms('ios', ci).map((term) => ({ term, cc })));
   await pool(iosJobs, 3, async ({ term, cc }) => {
     const via = cc === 'us' ? term : `${term} (${cc.toUpperCase()})`;
     try {
@@ -37,18 +45,36 @@ export async function crawlNewGames(date, apps, chart) {
         const e = (cache[key] ||= { first: date, found: via });
         Object.assign(e, {
           t: r.trackName, d: r.sellerName || r.artistName, di: String(r.artistId || ''), i: r.artworkUrl100, u: r.trackViewUrl?.split('?')[0],
-          g: (r.genres || []).filter((x) => x !== 'Games').join(', '), rel, sc: r.averageUserRating || 0, rv: r.userRatingCount || 0, last: date,
+          g: (r.genres || []).filter((x) => x !== 'Games').join(', '), rel, last: date,
         });
-        pushStat(e, date, null, e.rv);
+        (iosSeen[key] ||= {})[cc] = { sc: r.averageUserRating || 0, rv: r.userRatingCount || 0 };
         found[key] ||= via;
       }
     } catch (err) { errors.push(`iOS "${term}" ${cc}: ${err.message.slice(0, 80)}`); }
   });
+  // Số đánh giá App Store tính riêng từng nước: lấy ở Mỹ cho mọi game, game chưa có ở Mỹ thì dùng nước tìm thấy đầu tiên.
+  // Nếu trộn nước giữa các ngày, mức tăng sẽ sai.
+  const iosIds = Object.keys(iosSeen).filter((k) => !iosSeen[k].us).map((k) => k.slice(4));
+  const batches = [];
+  for (let i = 0; i < iosIds.length; i += 150) batches.push(iosIds.slice(i, i + 150));
+  await pool(batches, 2, async (ids) => {
+    try {
+      const j = await fetchJSON(`https://itunes.apple.com/lookup?id=${ids.join(',')}&country=us`);
+      for (const r of j.results || []) if (iosSeen[`ios:${r.trackId}`]) iosSeen[`ios:${r.trackId}`].us = { sc: r.averageUserRating || 0, rv: r.userRatingCount || 0 };
+    } catch (err) { errors.push(`iOS lookup: ${err.message.slice(0, 80)}`); }
+  });
+  for (const [key, by] of Object.entries(iosSeen)) {
+    const e = cache[key];
+    const rc = NEWGAME_COUNTRIES_IOS.find((c) => by[c]);
+    if (e.rc !== rc) { e.st = []; e.rc = rc; }
+    Object.assign(e, by[rc]);
+    pushStat(e, date, null, e.rv);
+  }
   log(`  Game mới App Store: ${Object.keys(found).length}`);
 
   // ---------- Google Play: search (không có ngày phát hành) -> lấy chi tiết app chưa biết ----------
   const gIds = {};
-  const gJobs = NEWGAME_COUNTRIES_GPLAY.flatMap((cc, ci) => (ci === 0 ? NEWGAME_TERMS : NEWGAME_TERMS.slice(0, 20)).map((term) => ({ term, cc })));
+  const gJobs = NEWGAME_COUNTRIES_GPLAY.flatMap((cc, ci) => newgameTerms('gplay', ci).map((term) => ({ term, cc })));
   await pool(gJobs, 3, async ({ term, cc }) => {
     try {
       const res = await gplay.search({ term, num: cc === 'us' ? 120 : 60, country: cc, lang: 'en' });
@@ -103,9 +129,9 @@ export async function crawlNewGames(date, apps, chart) {
   // game mới đã vào chart (từ crawler bảng xếp hạng)
   for (const [k, a] of Object.entries(apps)) {
     if (!a.rel || a.rel < cutoff || a.ng) continue;
-    if (!cache[k] || cache[k].old) cache[k] = { first: a.first || date, found: 'bảng xếp hạng', t: a.t, d: a.d, di: a.di, i: a.i, u: a.u, g: a.gn, rel: a.rel, sc: a.sc, rv: a.rv, inst: a.inst, last: date };
+    if (!cache[k] || cache[k].old) cache[k] = { first: a.first || date, found: 'bảng xếp hạng', t: a.t, d: a.d, di: a.di, i: a.i, u: a.u, g: a.gn, rel: a.rel, sc: a.sc, rv: a.rv, inst: a.inst, rc: a.scc, last: date };
     else cache[k].last = date;
-    if (a.st?.length) cache[k].st = a.st.slice(-30);
+    if (a.st?.length) { cache[k].st = a.st.slice(-30); cache[k].rc = a.scc; cache[k].rv = a.rv ?? cache[k].rv; cache[k].sc = a.sc ?? cache[k].sc; }
   }
 
   // ---------- Tính tốc độ / đà tăng ----------
@@ -120,16 +146,17 @@ export async function crawlNewGames(date, apps, chart) {
     const store = k.startsWith('ios:') ? 'ios' : 'gplay';
     items.push({
       key: k, store, title: e.t, dev: e.d, devId: e.di, icon: e.i, url: e.u, genre: e.g, rel: e.rel, age,
-      installs: e.inst ?? null, ratings: e.rv ?? 0, score: e.sc ?? 0, foundBy: e.found, firstSeen: e.first,
+      installs: e.inst ?? null, ratings: e.rv ?? 0, score: e.sc ?? 0, rc: e.rc || 'us', foundBy: e.found, firstSeen: e.first,
       installsPerDay: e.inst ? Math.round(e.inst / age) : null, ratingsPerDay: Math.round(((e.rv || 0) / age) * 10) / 10,
       installsGain: gainDays && base[1] != null && last[1] != null ? last[1] - base[1] : null,
       ratingsGain: gainDays && base[2] != null && last[2] != null ? last[2] - base[2] : null, gainDays,
     });
   }
-  // đà tăng = phân vị tốc độ trong cùng store (Android: lượt cài/ngày, iOS: đánh giá/ngày)
+  // đà tăng = phân vị tốc độ GẦN ĐÂY trong cùng store (Android: lượt cài/ngày, iOS: đánh giá/ngày).
+  // Dùng mức tăng ~7 ngày gần nhất để game đã nguội tụt xuống; game mới thấy (<3 ngày số liệu) tạm dùng trung bình từ ngày ra mắt.
   for (const store of ['gplay', 'ios']) {
     const list = items.filter((x) => x.store === store);
-    const speed = (x) => (store === 'gplay' ? x.installsPerDay || 0 : x.ratingsPerDay || 0);
+    const speed = (x) => recentSpeed(x);
     const sorted = list.map(speed).sort((a, b) => a - b);
     for (const x of list) {
       const v = speed(x);

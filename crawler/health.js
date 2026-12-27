@@ -17,7 +17,7 @@ export async function buildHealth(date) {
   const H = [];
   const add = (group, name, ok, count, error = null, optional = false) => H.push({ group, name, ok: !!ok, count: count ?? null, error: error ? String(error).slice(0, 240) : null, optional });
   const lr = meta.lastRun || {};
-  add('Bảng xếp hạng', 'Google Play + App Store (70 bảng)', lr.ok >= 60, lr.ok, lr.failed ? `${lr.failed} bảng lỗi: ${(lr.errors || [])[0] || ''}` : null);
+  add('Bảng xếp hạng', 'Google Play + App Store', lr.ok > 0 && lr.ok >= 0.85 * (lr.ok + (lr.failed || 0)), lr.ok, lr.failed ? `${lr.failed} bảng lỗi: ${(lr.errors || [])[0] || ''}` : null);
   add('Game mới', 'Quét từ khoá + game tương tự', ng?.items?.length > 0, ng?.items?.length, ng?.errors?.[0]);
   const pe = (pubs?.publishers || []).filter((p) => p.lastError);
   add('Nhà phát hành', 'Tài khoản theo dõi', pubs && pe.length < (pubs.publishers?.length || 1) / 2, (pubs?.publishers?.length || 0) - pe.length, pe[0] ? `${pe.length} tài khoản lỗi: ${pe[0].lastError}` : null);
