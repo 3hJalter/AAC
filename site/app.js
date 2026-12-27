@@ -1130,7 +1130,7 @@
         <h3>Khi chơi, để ý</h3>${g.look?.length ? `<ul class="summary">${g.look.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : `<p>${esc(g.focus)}</p>`}` };
   };
   const curReport = () => load(`reports/${S.rep.day || D.cache['reports/index.json'].dates[0]}.json`);
-  DT.dir = async (i) => { const r = await curReport(); const d = r?.focus?.directions?.[+i]; return d && { key: d.mech, hue: LANE_HUE[d.lane], title: d.name, sub: d.hook, body: directionCard(d, r.focus.week) }; };
+  DT.dir = async (i) => { const r = await curReport(); const d = r?.focus?.directions?.[+i]; return d && { key: d.mech, hue: LANE_HUE[d.lane] ?? 262, title: d.name, sub: d.hook, body: directionCard(d, r.focus.week) }; };
   DT.score = async () => ({ title: 'Gợi ý trước đây có đúng không', hue: 262, body: scoreBlock((await curReport())?.scorecard) });
   DT.brief = async () => { const r = await curReport(); return { title: 'Bản tin kiểu cũ', sub: dmy(r?.date), hue: 48, body: briefCard(r?.brief) }; };
   const mechTile = (m, lane, size = 'small') => tile({ hue: LANE_HUE[lane] ?? 262, size, title: m.name.split(/ [(/]/)[0], line: m.newGames ? `${m.hotNewGames}/${m.newGames} game mới tăng mạnh, ${m.cloneDevs} studio` : `${m.top100} game trong top 100`, icons: iconsOf((m.topGames || []).map((g) => g.key)), at: `data-mech="${esc(m.key)}"` });
@@ -1166,13 +1166,13 @@
     // thay đổi trong ngày
     const seen = new Set([b?.k, ...daily.map((g) => g.key)]);
     for (const c of (r.changes || []).filter((x) => !x.key || !seen.has(x.key))) {
-      const ic = c.key && (D.apps[c.key]?.i || c.icon), m = c.mechKey && r.mechanics.find((x) => x.key === c.mechKey);
+      const ic = c.key && (iconsOf([c.key])[0] || c.icon), m = c.mechKey && r.mechanics.find((x) => x.key === c.mechKey);
       out.push(tile({ key: c.id, img: ic, size: 'mid', label: KIND[c.kind] || 'Khác', title: shortName(c.title), line: firstSentence(c.text), at: gameLink(c) || pageUrl(c), hue: m ? LANE_HUE[laneOf(r, m)] ?? 262 : undefined, icons: m && iconsOf((m.topGames || []).map((g) => g.key)) }));
     }
     if (r.changes && !r.changes.length) out.push(tile({ plain: true, size: 'mid', title: 'Hôm nay không có thay đổi đáng kể' }));
 
     // hướng của tuần, chấm điểm gợi ý
-    (r.focus?.directions || []).forEach((d, i) => out.push(tile({ hue: LANE_HUE[d.lane] ?? 262, size: 'wide', label: `Hướng tuần này, ${(LANE[d.lane] || 'chưa xếp loại').toLowerCase()}`, title: d.concept ? d.concept.name : d.name, line: d.gap || d.hook, icons: d.refs.map((g) => g.icon).filter(Boolean), at: `data-dt="dir|${i}"` })));
+    (r.focus?.directions || []).forEach((d, i) => out.push(tile({ hue: LANE_HUE[d.lane] ?? 262, size: 'wide side', label: `Hướng tuần này, ${(LANE[d.lane] || 'chưa xếp loại').toLowerCase()}`, title: d.concept ? d.concept.name : d.name, line: cap(d.gap || d.hook), icons: d.refs.map((g) => g.icon).filter(Boolean), at: `data-dt="dir|${i}"` })));
     const s7 = r.scorecard?.h7;
     if (s7?.n) out.push(tile({ hue: 262, size: 'mid', label: 'Gợi ý trước đây có đúng không', title: `${s7.up} trên ${s7.n} game còn tăng tiếp sau 7 ngày`, line: s7.base != null ? `Chọn ngẫu nhiên thì khoảng ${s7.base}% tăng tiếp` : '', at: 'data-dt="score|"' }));
     if (!r.changes && B) out.push(tile({ hue: 48, size: 'mid', title: 'Bản tin kiểu cũ', line: latest ? 'Báo cáo kiểu mới có từ lần cập nhật sau' : 'Ngày này chưa có báo cáo kiểu mới', at: 'data-dt="brief|"' }));
