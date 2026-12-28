@@ -15,6 +15,13 @@ const TAG_GROUPS = [
 const TAG_LISTS = [['top', 'bán chạy', 'topsellers'], ['new', 'mới & thịnh hành', 'popularnew'], ['upcoming', 'sắp ra mắt', 'popularcomingsoon']];
 const BOARD_SIZE = 50;
 
+// Game mới có thêm mã riêng trong đường dẫn ảnh nên phải lấy từ dữ liệu Steam trả về, không tự ghép theo appid
+export function headerUrl(it) {
+  const { asset_url_format: format, header } = it.assets || {};
+  const file = format && header ? format.replace('${FILENAME}', header) : `steam/apps/${it.appid}/header.jpg`;
+  return `https://shared.akamai.steamstatic.com/store_item_assets/${file}`;
+}
+
 export const STEAM_BOARDS = [
   ['topsellers', 'Bán chạy tuần này'], ['trending', 'Mới & thịnh hành'], ['upcoming', 'Sắp ra mắt được chú ý'], ['mostplayed', 'Nhiều người chơi nhất'],
   ...TAG_GROUPS.flatMap((g) => TAG_LISTS.map(([k, n]) => [`${g.key}-${k}`, `${g.name} ${n}`, g.name])),
@@ -91,7 +98,7 @@ export async function crawlSteam(date) {
         const mp4 = tr?.microtrailer?.find((m) => m.type === 'video/mp4')?.filename;
         const price = it.best_purchase_option;
         games[it.appid] = {
-          name: it.name, img: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${it.appid}/header.jpg`,
+          name: it.name, img: headerUrl(it),
           dev: it.basic_info?.developers?.[0]?.name || null, pub: it.basic_info?.publishers?.[0]?.name || null,
           tags: (it.tags || []).map((t) => tagNames[t.tagid]).filter(Boolean),
           reviews: rv?.review_count ?? null, pct: rv?.percent_positive ?? null, label: rv?.review_score_label || null,
