@@ -5,7 +5,7 @@ import gplay from 'google-play-scraper';
 import { fetchJSON, readJSON, writeJSON, log, daysBetween, sleep } from './lib.js';
 import { askJSON, aiEnabled, aiError } from './ai.js';
 import { profileText, getProfile } from './profile.js';
-import { MECHANICS, mechanicsOf } from './mechanics.js';
+import { MECHANICS, mechResolver } from './mechanics.js';
 import { fitOf } from './brief.js';
 
 // Nhóm lời phàn nàn / lời khen (nhận diện theo từ khoá, tiếng Anh + một ít tiếng Việt/Bồ/Tây Ban Nha)
@@ -79,8 +79,7 @@ export async function crawlReviews(date, apps, chart) {
   const ng = await readJSON('newgames.json', { items: [] });
   const watch = await loadWatch();
   const pins = getProfile().pins;
-  const AIM = await readJSON('ai-mechanics.json', {});
-  const mechOf = (k, t) => [...new Set([...mechanicsOf(t || ''), ...(AIM[k] || [])])];
+  const mechOf = mechResolver(await readJSON('ai-mechanics.json', {}), apps, ng.items);
   // Chỉ phân tích game ĐÚNG HỒ SƠ: casual/puzzle, cơ chế làm được một mình, không phải NPH lớn.
   const cands = [];
   for (const w of watch) cands.push({ key: w.key, title: w.title, why: 'Đang theo dõi', ...fitOf({ key: w.key, title: w.title, dev: apps[w.key]?.d, genre: apps[w.key]?.gn }, mechOf) });

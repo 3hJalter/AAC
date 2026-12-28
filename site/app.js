@@ -940,6 +940,7 @@
   async function reportLatest() { const ix = await load('reports/index.json'); return ix?.dates?.[0] ? load(`reports/${ix.dates[0]}.json`) : null; }
   async function aiMechs() { return (await load('ai-mechanics.json')) || {}; }
   function mechMatch(m, key, title, aim) {
+    if (D.tags?.[key]) return (D.tags[key].m || []).includes(m.key); // cùng cách xếp với báo cáo
     try { if (new RegExp(m.re, 'i').test(title || '')) return true; } catch { /* bỏ qua */ }
     return !!(aim && key && (aim[key] || []).includes(m.key));
   }

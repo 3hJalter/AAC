@@ -25,7 +25,7 @@ Kiểu game (Sort/Tidy, Screw, Tile match, Merge…) được **đoán theo tên
 
 ### Báo cáo và hướng của tuần
 
-- Danh sách cơ chế, cách nhận diện theo tên game và **hồ sơ khả thi** (hợp màn hình dọc, độ đơn giản điều khiển, độ khó làm một mình, hợp meta loop) nằm trong `crawler/mechanics.js`. Đây là ước lượng chủ quan, sửa theo kinh nghiệm của bạn.
+- Danh sách cơ chế, cách nhận diện theo tên game và **hồ sơ khả thi** (hợp màn hình dọc, độ đơn giản điều khiển, độ khó làm một mình, hợp meta loop) nằm trong `crawler/mechanics.js`. Đây là ước lượng chủ quan, sửa theo kinh nghiệm của bạn. Game mà AI đã đọc mô tả (`ai-mechanics.json`) thì theo nhãn AI, chỉ đoán theo tên khi chưa có nhãn (`mechResolver`).
 - Trọng số điểm nằm trong `crawler/report.js`. Điểm "đang lên" cần vài ngày lịch sử mới chính xác.
 - Hướng của tuần (`crawler/insight.js`) đổi mỗi thứ Hai, mỗi nhóm trong `FOCUS_GROUPS` (`crawler/config.js`) một hướng, lưu ở `data/reports/focus.json`. Phần phân tích và câu hỏi chơi thử cần secret `GEMINI_API_KEY` (miễn phí tại aistudio.google.com) hoặc `ANTHROPIC_API_KEY`; không có thì vẫn hiện số liệu, ảnh và đánh giá. Đổi model bằng biến repo `AI_MODEL`, mô tả người đọc: `DEV_PROFILE`.
 - Chấm gợi ý cũ: so tốc độ tăng của game sau 7 / 14 ngày với lúc gợi ý, đặt cạnh mức chung của game mới. App Store chỉ tính khi hai lần đo cùng một nước.
