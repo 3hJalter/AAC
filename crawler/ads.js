@@ -1,6 +1,6 @@
 // Kho quảng cáo chung: Apple Ad Repository (API chính thức, EU), Google Ads Transparency (dữ liệu công khai),
 // Meta Ad Library (API chính thức, cần META_TOKEN). Xếp theo cùng một điểm.
-import { mechanicsOf } from './mechanics.js';
+import { mechResolver } from './mechanics.js';
 import { fitOf } from './brief.js';
 import { AD_GAMES_PER_RUN, AD_WEIGHTS, AD_STOPPED_FACTOR, EU_COUNTRIES } from './config.js';
 import { fetchJSON, fetchText, readJSON, writeJSON, pool, log, daysBetween, normTitle, coreTitle, sleep } from './lib.js';
@@ -241,9 +241,8 @@ export async function crawlAds(date, apps, chart) {
   const tiktok = !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET);
   // Chọn game để quét, ưu tiên game ĐÚNG HỒ SƠ (casual/puzzle, cơ chế làm được một mình, không phải NPH lớn):
   //  1) game mới đang tăng mạnh đúng hồ sơ, 2) game trong chart đúng hồ sơ, 3) một ít game top chart khác để tham khảo.
-  const AIM = await readJSON('ai-mechanics.json', {});
-  const mechOf = (k, t) => [...new Set([...mechanicsOf(t || ''), ...(AIM[k] || [])])];
   const ng = await readJSON('newgames.json', { items: [] });
+  const mechOf = mechResolver(await readJSON('ai-mechanics.json', {}), apps, ng.items);
   const info = {}; // key -> { t, d, i, rank, fit, mechs, src }
   for (const e of Object.values(chart.byKey)) {
     const a = apps[e.key]; if (!a || a.ng || !(e.rank <= 50 || (e.delta ?? 0) >= 10)) continue;

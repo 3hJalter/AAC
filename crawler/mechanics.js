@@ -12,7 +12,7 @@ export const MECHANICS = [
     hook: 'Kéo/gỡ cuộn len hoặc dây theo thứ tự để không bị rối.', twists: ['Len đan thành áo/đồ trang trí (meta sưu tầm)', 'Gỡ rối kết hợp sắp màu'] },
   { key: 'goodsort', name: 'Goods / Triple sort (xếp hàng hoá)', en: /\bgoods\b|stuff sort|sort master|\bshelf|\bshelves|triple sort|match 3d|sort 3d/i, cn: /货架|收纳|三消/, portrait: 1, control: 1, build: 2, meta: 0.7, art: 2, threeD: true, monet: 'Hybrid',
     hook: 'Chạm để gom 3 món giống nhau trên kệ, kệ phía sau lộ ra dần.', twists: ['Kệ là cửa hàng của người chơi (meta kinh doanh)', 'Đơn hàng khách yêu cầu'] },
-  { key: 'tidy', name: 'Tidy / Clean / ASMR dọn dẹp', en: /\btidy|clean|declutter|organi[sz]e|pack the|\bmess\b|asmr|\bcozy|room\b/i, cn: /整理|清洁|解压|收拾/, portrait: 1, control: 0.9, build: 3, meta: 0.8, art: 3, threeD: false, monet: 'IAA + hybrid',
+  { key: 'tidy', name: 'Tidy / Clean / ASMR dọn dẹp', en: /\btidy|clean|declutter|organi[sz]e|pack the|\bmess\b|asmr|room\b/i, cn: /整理|清洁|解压|收拾/, portrait: 1, control: 0.9, build: 3, meta: 0.8, art: 3, threeD: false, monet: 'IAA + hybrid',
     hook: 'Dọn và sắp xếp đồ vật về đúng chỗ, cảm giác thoả mãn (satisfying).', twists: ['Dọn xong căn phòng thì trang trí lại (2 vòng lặp)', 'Câu chuyện nhân vật qua đồ vật'] },
   { key: 'hole', name: 'Hole / nuốt vật', en: /\bhole\b|swallow|black hole/i, cn: /黑洞|吞噬/, portrait: 0.8, control: 0.9, build: 3, meta: 0.7, art: 2, threeD: true, monet: 'IAA + hybrid',
     hook: 'Điều khiển hố đen nuốt đồ vật, hố to dần.', twists: ['Nuốt đúng màu/loại theo đơn', 'PvP thời gian ngắn'] },
@@ -55,7 +55,7 @@ export const MECHANICS = [
   // noPropose: vẫn nhận diện để không làm nhiễu nhóm idle, nhưng không đưa vào đề xuất
   { key: 'lifesim', name: 'Life sim / lái xe 3D', en: /\bbhai\b|\bjoshi ji\b|^(?!.*\b(idle|tycoon|cozy|cosy|bus jam|puzzle)\b).*(\blife (sim(ulator)?|game|roleplay)\b|\b(bus|truck|car|bike|train|flight|driving|vehicles?|tractor|moto|farm) (simulator|sim|driving)\b|\bdriving\b|\boffroad\b|open world|\bgangster\b)/i, cn: /人生模拟|模拟驾驶|驾驶/, portrait: 0.2, control: 0.4, build: 5, meta: 0.5, art: 3, threeD: true, monet: 'IAA', noPropose: true,
     hook: 'Đi lại tự do trong thế giới 3D: lái xe, làm nhiệm vụ, đóng vai một nhân vật.', twists: ['Thu nhỏ thành một công việc duy nhất'] },
-  { key: 'coloring', name: 'Jigsaw / Coloring / Art', en: /jigsaw|colou?ring|\bpaint|art puzzle|color by|pixel art|point out/i, cn: /拼图|涂色|填色/, portrait: 1, control: 1, build: 2, meta: 0.5, art: 3, threeD: false, monet: 'IAA + subscription',
+  { key: 'coloring', name: 'Jigsaw / Coloring / Art', en: /jigsaw|colou?ring|\bpaint(?!ball)|art puzzle|color by|pixel art|point out/i, cn: /拼图|涂色|填色/, portrait: 1, control: 1, build: 2, meta: 0.5, art: 3, threeD: false, monet: 'IAA + subscription',
     hook: 'Ghép tranh/tô màu thư giãn.', twists: ['Tranh kể chuyện theo chương', 'Ghép tranh để trang trí nhà'] },
   { key: 'brain', name: 'Brain / Trick / IQ', en: /\bbrain|\biq\b|tricky|\btrick|riddle|\bdop\b|genius|think/i, cn: /脑洞|烧脑|智力|脑筋/, portrait: 1, control: 0.9, build: 3, meta: 0.4, art: 2, threeD: false, monet: 'IAA',
     hook: 'Câu đố mẹo, đánh lừa tư duy, mỗi màn một ý tưởng.', twists: ['Câu đố theo câu chuyện nhân vật', 'Cập nhật màn theo trend mạng xã hội'] },
@@ -69,5 +69,34 @@ export function mechanicsOf(enText = '', cnText = '') {
   const out = [];
   for (const m of MECHANICS) if ((enText && m.en.test(enText)) || (cnText && m.cn && m.cn.test(cnText))) out.push(m.key);
   return out;
+}
+// Từ trong tên hay trùng nghĩa khác (candy, traffic, paint…). Nhóm này chỉ được tính khi game đúng là dòng nhẹ nhàng.
+const LOOSE = new Set(['arrow', 'screw', 'yarn', 'goodsort', 'tidy', 'hole', 'jam', 'colorsort', 'tile', 'block', 'merge', 'match3', 'number', 'find', 'draw', 'coloring', 'brain', 'solitaire']);
+const RPG_WORD = /\brpg\b|\bdungeon|\bhero(es)?\b|\bknights?\b|\bbattle\b/i;
+const PUZZLE_HINT = /puzzle|\bword|trivia|\bboard|\bcard/i;
+const HARD_GENRE = /action|racing|sports|strateg|role.?playing|casino|music/i;
+const SIM_OK = new Set(['tidy', 'goodsort', 'merge']); // store hay xếp game dọn dẹp, xếp hàng vào Simulation
+
+/**
+ * Cơ chế của một game. AI đã đọc mô tả thì tin nhãn AI; chưa có hoặc AI không xếp được thì mới đoán theo tên.
+ * @param {object} labels ai-mechanics.json: { "store:id": [khoá cơ chế] }
+ * @param {object} apps apps.json
+ * @param {object[]} newGames newgames.json → items
+ * @returns {(key: string, title: string) => string[]}
+ */
+export function mechResolver(labels, apps, newGames = []) {
+  const genre = new Map(newGames.map((x) => [x.key, x.genre || '']));
+  for (const [k, a] of Object.entries(apps)) if (!a.ng) genre.set(k, [a.g, a.gn, ...(a.gs || [])].filter(Boolean).join(' '));
+  return (key, title) => {
+    const ai = labels[key];
+    const byName = mechanicsOf(title || '');
+    // AI chỉ chọn thao tác chính nên hay bỏ sót game lai puzzle + RPG; tên ghi rõ thì giữ thêm
+    if (ai?.length) return byName.includes('pathrpg') && !ai.includes('pathrpg') && RPG_WORD.test(title) ? [...ai, 'pathrpg'] : ai;
+    const hint = `${genre.get(key) || ''} ${title || ''}`.replace(/_/g, ' ');
+    if (PUZZLE_HINT.test(hint)) return byName;
+    // AI đã xem mà không thấy cơ chế nào, hoặc store xếp vào thể loại khác hẳn: bỏ cách đoán theo từ dễ nhầm
+    if (ai || HARD_GENRE.test(hint)) return byName.filter((m) => !LOOSE.has(m));
+    return /simulat/i.test(hint) ? byName.filter((m) => !LOOSE.has(m) || SIM_OK.has(m)) : byName;
+  };
 }
 export const feasibility = (m) => Math.round(((m.portrait + m.control + (6 - m.build) / 5 + m.meta) / 4) * 100);

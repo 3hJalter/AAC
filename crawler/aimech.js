@@ -49,7 +49,7 @@ ${items}
 
 Trả về JSON dạng {"0":["key"],"1":[],...} chỉ dùng key trong danh sách.`, { maxTokens: 2500 });
       const valid = new Set(MECHANICS.map((m) => m.key));
-      batch.forEach(([key], n) => { const v = r?.data?.[n] ?? r?.data?.[String(n)]; cache[key] = Array.isArray(v) ? v.filter((k) => valid.has(k)).slice(0, 2) : []; });
+      batch.forEach(([key], n) => { const v = r?.data?.[n] ?? r?.data?.[String(n)]; if (Array.isArray(v)) cache[key] = v.filter((k) => valid.has(k)).slice(0, 2); }); // thiếu câu trả lời thì để lần sau hỏi lại
       done += batch.length;
     } catch (e) { log('  ✗ AI phân loại:', aiError(e)); break; }
   }

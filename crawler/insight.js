@@ -188,10 +188,11 @@ export async function weeklyFocus({ date, rows, ...ctx }) {
   const store = await readJSON('reports/focus.json', { weeks: [] });
   const week = weekStart(date);
   let cur = store.weeks.find((w) => w.week === week);
-  // làm một lần mỗi tuần; chỉ làm lại khi lần trước AI lỗi
-  if (!cur || (aiEnabled() && cur.directions.some((d) => !d.ai))) {
+  // làm một lần mỗi tuần; chỉ làm lại hướng mà lần trước AI lỗi, hoặc có game tham chiếu nay biết là xếp nhầm cơ chế
+  const keep = (d) => d.ai && d.refs.every((r) => ctx.mechOf(r.key, r.title).includes(d.mech));
+  if (!cur || (aiEnabled() && !cur.directions.every(keep))) {
     const old = cur;
-    const picks = old ? old.directions.filter((d) => rows.some((r) => r.key === d.mech)).map((d) => ({ group: d.group, row: rows.find((r) => r.key === d.mech), keep: d.ai ? d : null })) : pickDirections(rows, store.weeks, date, store.weeks.length ? undefined : await overusedMechs(date));
+    const picks = old ? old.directions.filter((d) => rows.some((r) => r.key === d.mech)).map((d) => ({ group: d.group, row: rows.find((r) => r.key === d.mech), keep: keep(d) ? d : null })) : pickDirections(rows, store.weeks, date, store.weeks.length ? undefined : await overusedMechs(date));
     const directions = [];
     for (const p of picks) directions.push(p.keep || await buildDirection(p, ctx));
     cur = { week, date: old?.date || date, directions };

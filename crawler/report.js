@@ -3,7 +3,7 @@
 import { COUNTRIES, CATEGORIES, COLLECTIONS } from './config.js';
 import { profileText, getProfile } from './profile.js';
 import { readJSON, writeJSON, log, daysBetween } from './lib.js';
-import { MECHANICS, mechanicsOf, feasibility } from './mechanics.js';
+import { MECHANICS, mechResolver, feasibility } from './mechanics.js';
 import { buildBrief, reportMarkdown, laneOf, BIG_PUBS, fitOf } from './brief.js';
 import { dailyChanges, weeklyFocus, specificQuestions, scorecard } from './insight.js';
 import { buildGenreMarket } from './genremarket.js';
@@ -16,8 +16,7 @@ const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 function idxAtOrBefore(dates, target) { let j = -1; for (let k = dates.length - 1; k >= 0; k--) if (dates[k] <= target) { j = k; break; } return j; }
 
-let AIM = {};
-const mech = (key, title) => [...new Set([...mechanicsOf(title), ...(AIM[key] || [])])];
+let mech = () => []; // (khoá, tên) -> cơ chế; gán trong buildReport
 
 async function chartSignals(apps) {
   const per = Object.fromEntries(MECHANICS.map((m) => [m.key, { charted: new Map(), top100Now: new Set(), top100Cmp: new Set(), top100Week: new Set(), climbers: [], newTop50: 0, pubs: new Set(), bigPubs: new Set() }]));
@@ -83,7 +82,7 @@ export async function buildReport(date) {
   const steam = await readJSON('steam.json', { boards: {}, games: {} });
   const news = await readJSON('news.json', { items: [] });
   const pubs = await readJSON('publishers.json', { newApps: [] });
-  AIM = await readJSON('ai-mechanics.json', {});
+  mech = mechResolver(await readJSON('ai-mechanics.json', {}), apps, ng.items);
 
   const { per, multi, info, latest, prevDate, weekDate, days } = await chartSignals(apps);
   const steamIds = [...new Set(['topsellers', 'puzzle-top', 'puzzle-new', 'idler-top', 'idler-new', 'incremental-top', 'incremental-new', 'manage-top', 'manage-new'].flatMap((b) => steam.boards?.[b]?.ids || []))];
@@ -195,7 +194,7 @@ export async function buildReport(date) {
   // mỗi phần lỗi riêng thì bỏ riêng phần đó, báo cáo vẫn được lưu
   const part = async (name, fn) => { try { report[name] = await fn(); } catch (e) { log(`  ✗ ${name}:`, e.message); } };
   await part('changes', () => dailyChanges({ date, apps, ng, cn, pubs, rows, info, fitMap }));
-  await part('focus', () => weeklyFocus({ date, rows, ng, apps, info, fitMap, rvGames: reviews.games || {} }));
+  await part('focus', () => weeklyFocus({ date, rows, ng, apps, info, fitMap, mechOf: mech, rvGames: reviews.games || {} }));
   await part('scorecard', () => scorecard({ date, apps, fitMap }));
   if (report.brief) { try { await specificQuestions(report.brief.daily, reviews.games || {}); } catch (e) { log('  ✗ Câu hỏi chơi thử:', e.message); } }
   const mh = await readJSON('reports/mechanics-history.json', { dates: [], series: {} });
