@@ -81,12 +81,19 @@ export async function askAI(prompt, { json = false, maxTokens = 3000, images = [
   }
 }
 
-export async function askJSON(prompt, opts) {
-  const r = await askAI(prompt, { ...opts, json: true });
-  if (!r) return null;
-  const t = r.text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+function parseJSON(text) {
+  const t = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   const start = t.search(/[[{]/);
   const end = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
-  return { ...r, data: JSON.parse(t.slice(start, end + 1)) };
+  return JSON.parse(t.slice(start, end + 1));
+}
+
+export async function askJSON(prompt, opts) {
+  // thỉnh thoảng AI trả JSON viết sai cú pháp: hỏi lại một lần rồi mới báo lỗi
+  for (let tries = 0; ; tries++) {
+    const r = await askAI(prompt, { ...opts, json: true });
+    if (!r) return null;
+    try { return { ...r, data: parseJSON(r.text) }; } catch (e) { if (tries) throw e; }
+  }
 }
 export const aiError = (e) => hide(e?.message || e);
