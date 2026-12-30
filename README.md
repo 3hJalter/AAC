@@ -42,6 +42,7 @@ Menu có 5 mục, mỗi mục có vài trang con ở đầu trang: **Hôm nay** 
 - **Theo dõi game**: mở một game → "☆ Theo dõi game" (lưu trên trình duyệt). Bấm thêm "🔔 Nhận cảnh báo" để lưu vào `config/watchlist.json` (qua issue, giống theo dõi NPH) → có cảnh báo hằng ngày khi game tăng/giảm hạng, vào/rời bảng.
 - **So sánh**: "⇄ So sánh" tối đa 3 game: hạng, rating, lượt cài, đánh giá mới/ngày, ước lượng lượt tải/ngày (thô), quảng cáo, người chơi nói gì, biểu đồ hạng.
 - **Đánh giá người chơi**: crawler lấy review mới của game đang theo dõi, game tăng hạng mạnh và game mới nóng (làm mới mỗi 3 ngày). Có key AI thì tóm tắt thích / chê / mong muốn / cơ hội cho game cạnh tranh.
+- **Người chơi viết gì** (trong hộp chi tiết game): review mới nhất, lọc theo chê / khen, kèm tỉ lệ sao và chủ đề hay nhắc tới. Có cho Google Play, App Store và Steam. Mỗi ngày lấy tối đa 1800 game mobile, mỗi game làm mới sau 7 ngày; game chưa tới lượt thì ghi rõ là chưa có.
 - **Cơ chế gameplay**: trang chi tiết từng cơ chế: xu hướng theo ngày, game tiêu biểu, game mới, quảng cáo, playable.
 - **Cá nhân hoá**: "Hồ sơ của bạn" ở cuối menu (khả năng art, 2D/3D, thời gian prototype, cơ chế thích / ẩn). Lưu trên trình duyệt.
 - **Sổ ý tưởng**: lưu concept từ báo cáo, ghi core/meta loop, trạng thái (ý tưởng → prototype → test → làm tiếp / bỏ), xuất/nhập JSON. Lưu trên trình duyệt, nên xuất JSON để sao lưu.
@@ -114,7 +115,7 @@ npm run build    # gộp site/ + data/ vào dist/
 npx serve dist   # mở http://localhost:3000
 ```
 
-Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Google Play/App Store). Chỉ chạy một phần: `node crawler/run.js news,steam,china` (các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, reviews, aimech, icons, report, notify).
+Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Google Play/App Store). Chỉ chạy một phần: `node crawler/run.js news,steam,china` (các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, reviews, playerreviews, aimech, icons, report, notify).
 
 ## Tuỳ chỉnh
 
@@ -130,7 +131,7 @@ Crawl thật trên máy: `npm run crawl` (cần mạng truy cập được Googl
 
 ```
 crawler/   run.js (điểm vào) · charts.js · details.js · newgames.js · publishers.js · ads.js · playables.js · plthumbs.js
-           china.js · steam.js · extras.js (tin, video) · reviews.js · aimech.js · ai.js · report.js · brief.js · insight.js · mechanics.js
+           china.js · steam.js · extras.js (tin, video) · reviews.js · playerreviews.js · aimech.js · ai.js · report.js · brief.js · insight.js · mechanics.js
            icons.js · health.js · notify.js · follow.js · config.js · mock.js · build.js
 config/    publishers.json (NPH theo dõi) · watchlist.json (game theo dõi) · profile.json (cơ chế ghim cho cảnh báo)
 site/      index.html · app.js · charts.js · genre.js · style.css   (giao diện tĩnh, không cần build)

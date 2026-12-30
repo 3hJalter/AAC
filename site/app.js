@@ -230,7 +230,7 @@
   function closeModal() { if ($('#modal').hidden) return; $('#modal').hidden = true; $('#modal-body').innerHTML = ''; PF = null; if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true }); }
   const detail = ({ key, title, sub, img, hue, acts, body }) => `<header class="dh${img ? ' pic' : ''}" ${hue != null ? `style="--h:${hue}"${hue >= 200 && hue < 330 ? ' data-cool' : ''}` : `data-hk="${esc(key || title)}"${img ? ` data-hi="${esc(img)}"` : ''}`}>${img ? icon(img, 'lg') : ''}<div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div></header>
     <div class="db">${acts ? `<div class="row acts">${acts}</div>` : ''}${body}</div>`;
-  async function openDt(ref) { const i = ref.indexOf('|'); const o = await DT[ref.slice(0, i)]?.(ref.slice(i + 1)); if (o) showModal(detail(o)); }
+  async function openDt(ref) { const i = ref.indexOf('|'); const o = await DT[ref.slice(0, i)]?.(ref.slice(i + 1)); if (o) { showModal(detail(o)); o.after?.(); } }
 
   /* ================= Mô hình bảng xếp hạng ================= */
   function chartLabel(ck) {
@@ -535,7 +535,7 @@
       acts: `${ext(`https://store.steampowered.com/app/${id}/`, 'Mở trên Steam', 'primary')}${g.trailer ? `<button class="btn" data-mp4="${esc(g.trailer)}">Xem trailer</button>` : ''}${ext(`https://steamdb.info/app/${id}/`, 'SteamDB')}${ext(ytUrl((g.name || '') + ' gameplay'), 'YouTube')}${ext(`https://search.bilibili.com/all?keyword=${encodeURIComponent(g.name || '')}`, 'Bilibili')}`,
       body: `${g.img ? `<img class="banner" src="${esc(g.img)}" alt="">` : ''}${kv([['Người chơi khen', g.reviews ? `${g.pct}%` : '–'], ['Số đánh giá', fmt(g.reviews)], ['Giá', `${esc(g.price || '–')}${g.discount ? ` <span class="up">-${g.discount}%</span>` : ''}`], ['Phát hành', esc(g.rel || '–')], peak != null && ['Đỉnh người chơi hôm qua', fmt(peak)], weeks != null && ['Số tuần trên bảng bán chạy', weeks]])}
         ${g.desc ? `<p>${esc(g.desc)}</p>` : ''}<div class="chips">${(g.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-        <h3>Đang nằm trong bảng</h3>${rows(on.map((x) => rowItem({ n: x.n, t: x.b.name, v: x.B.prev === undefined ? '' : x.B.prev?.[id] == null ? move(0, true) : move(x.B.prev[id] - x.n) })))}` };
+        <h3>Đang nằm trong bảng</h3>${rows(on.map((x) => rowItem({ n: x.n, t: x.b.name, v: x.B.prev === undefined ? '' : x.B.prev?.[id] == null ? move(0, true) : move(x.B.prev[id] - x.n) })))}${rvBox(`steam:${id}`)}`, after: () => fillReviews(`steam:${id}`) };
   };
 
   /* ================= Tab: Bảng xếp hạng ================= */
@@ -1495,7 +1495,8 @@
     showModal(detail({ key: k, img: x.icon, title: x.title, sub: [x.dev || x.seed, STORE_NAME[st]].filter(Boolean).join(', '),
       acts: `${ext(url, 'Mở trên store', 'primary')}${ext(ytUrl(x.title + ' gameplay'), 'Xem gameplay')}${followBtn(st, x.devId, x.dev)}${watchBtn(k, x.title)}${compareBtn(k)}`,
       body: `${kv([['Ngày phát hành', dmy(x.rel || x.released)], [st === 'gplay' ? 'Lượt cài mỗi ngày' : 'Đánh giá mỗi ngày', fmt(st === 'gplay' ? x.installsPerDay : x.ratingsPerDay)], ['Tổng lượt cài', x.installs ? fmt(x.installs) + '+' : '–'], ['Số đánh giá', fmt(x.ratings)], [`Rating (${ccName(x.rc || 'us')})`, x.score ? x.score.toFixed(2) + '★' : '–'], ['Đà tăng, thang 100', x.momentum ?? '–']])}
-        ${x.momentum != null ? `<p>Tăng nhanh hơn ${x.momentum}% game mới trên cùng store.${x.foundBy ? ` Tìm thấy qua từ khoá "${esc(x.foundBy)}".` : ''}</p>` : ''}<p class="gd">Game này chưa vào bảng xếp hạng nào nên chưa có biểu đồ hạng.</p>` }));
+        ${x.momentum != null ? `<p>Tăng nhanh hơn ${x.momentum}% game mới trên cùng store.${x.foundBy ? ` Tìm thấy qua từ khoá "${esc(x.foundBy)}".` : ''}</p>` : ''}<p class="gd">Game này chưa vào bảng xếp hạng nào nên chưa có biểu đồ hạng.</p>${rvBox(k)}` }));
+    fillReviews(k);
   }
   function openPlayable(url, land) {
     showModal('<div class="db media">' + (`<div class="pl-frame-wrap"><div class="row" style="justify-content:center;margin-bottom:10px">
@@ -1506,6 +1507,35 @@
     const yt = url.match(/(?:v=|youtu\.be\/)([\w-]{11})/);
     showModal('<div class="db media">' + (yt ? `<div style="aspect-ratio:16/9"><iframe width="100%" height="100%" style="border:0;border-radius:10px" src="https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`
       : `<video src="${esc(url)}" controls autoplay style="width:100%;max-height:75vh;border-radius:10px;background:#000"></video>`) + '</div>');
+  }
+
+  // Review người chơi viết: tải riêng sau khi hộp chi tiết đã mở. Mỗi game một file, do crawler/playerreviews.js tạo.
+  const RV = { d: null, f: 'new', n: 6 };
+  const RV_TABS = [['new', 'Mới nhất', () => true], ['low', 'Chê', (x) => x.s <= 2], ['high', 'Khen', (x) => x.s >= 4]];
+  const rvBox = (k) => `<section id="rvbox" data-rvkey="${esc(k)}"><h3>Người chơi viết gì</h3><p class="gd">Đang tải review…</p></section>`;
+  function rvList() {
+    const { d, f, n, steam } = RV, l = d.list.filter(RV_TABS.find((x) => x[0] === f)[2]).slice(0, 12);
+    const mark = (x) => (steam ? `<b class="${x.s > 2 ? 'up' : 'down'}">${x.s > 2 ? 'Khen' : 'Chê'}</b>` : `<b class="st" aria-label="${x.s} sao">${'★'.repeat(x.s)}<i>${'★'.repeat(5 - x.s)}</i></b>`);
+    return `<div class="seg">${RV_TABS.map(([k, name]) => `<button data-rvf="${k}" class="${k === f ? 'on' : ''}" aria-pressed="${k === f}">${name}</button>`).join('')}</div>
+      ${l.length ? `<div class="rvs">${l.slice(0, n).map((x) => `<article><div class="gd">${mark(x)}<span>${dmy(x.d)}</span>${x.h ? `<span>đã chơi ${String(x.h).replace('.', ',')} giờ</span>` : ''}<a target="_blank" rel="noopener" href="https://translate.google.com/?sl=auto&tl=vi&op=translate&text=${encodeURIComponent(x.t)}">Dịch</a></div><p>${esc(x.t)}</p></article>`).join('')}</div>` : `<p>Không có review ${f === 'low' ? 'chê' : 'khen'} trong các review mới nhất.</p>`}
+      ${l.length > n ? `<button class="btn" data-rvf="more">Xem thêm ${l.length - n} review</button>` : ''}`;
+  }
+  async function fillReviews(k) {
+    const steam = k.startsWith('steam:');
+    const [file, sum] = await Promise.all([load(`rv/${k.replace(':', '-')}.json`), steam ? null : load('reviews.json')]);
+    const box = $('#rvbox'); if (box?.dataset.rvkey !== k) return; // đã đóng hoặc mở game khác
+    const old = sum?.games?.[k];
+    // chưa có file riêng thì dùng vài trích dẫn của phần phân tích ở trang Đánh giá
+    const d = file || (old && { ...old, list: [...(old.low || []), ...(old.high || [])].map((x) => (x.t.length >= 260 ? { ...x, t: x.t + '…' } : x)).sort((a, b) => String(b.d || '').localeCompare(String(a.d || ''))) });
+    const head = '<h3>Người chơi viết gì</h3>';
+    if (!d) { box.innerHTML = `${head}<p class="gd">Chưa lấy review của game này. Mỗi sáng hệ thống lấy thêm một phần, ưu tiên game trong bảng của Mỹ và game mới tăng mạnh.</p>`; return; }
+    if (!d.count) { box.innerHTML = `${head}<p class="gd">Chưa có ai viết review bằng lời, kiểm tra ngày ${dmy(d.updated)}.</p>`; return; }
+    Object.assign(RV, { d, f: 'new', n: 6, steam });
+    const pc = (n) => Math.round((n / d.count) * 100), low = d.dist[0] + d.dist[1], high = d.dist[3] + d.dist[4];
+    box.innerHTML = `${head}<p class="gd">${steam ? `${pc(high)}% khen` : `Trung bình ${String(d.avg).replace('.', ',')}★, ${pc(low)}% cho 1 đến 2 sao`}, tính trên ${d.count} review có lời mới nhất${d.cc ? ` ở ${esc(ccName(d.cc))}` : ''}. Lấy ngày ${dmy(d.updated)}.</p>
+      ${old?.ai?.summary ? `<p class="lead">${esc(old.ai.summary)}</p>` : ''}
+      ${d.topics?.length || d.likes?.length ? `<div class="dash2"><div>${d.topics?.length ? `<h4>Người chê nhắc tới</h4>${topicBars(d.topics)}` : ''}</div><div>${d.likes?.length ? `<h4>Người khen nhắc tới</h4>${topicBars(d.likes, true)}` : ''}</div></div>` : ''}
+      <div id="rvlist">${rvList()}</div>`;
   }
 
   async function openApp(k) {
@@ -1526,14 +1556,17 @@
     const st = a.st || [];
     const statSeries = st.length > 1 ? `<h3>Số đánh giá theo ngày</h3>${lineChart([{ name: 'Đánh giá', vals: st.map((s) => s[2] || 0) }], st.map((s) => s[0]), { h: 160, invert: false })}` : '';
     const nowR = series.map((x) => x.vals.at(-1)).filter(Boolean), top = nowR.length ? Math.min(...nowR) : 0;
+    const best = Math.min(...series.flatMap((x) => x.vals.filter(Boolean)));
     showModal(detail({ key: k, img: a.i, title: a.t || k, sub: [a.d, STORE_NAME[store(k)], g && window.GENRE_NAME[g]].filter(Boolean).join(', '),
       acts: `${ext(storeUrl(k, ratingCc(a)), 'Mở trên store', 'primary')}${ext(ytUrl((a.t || '') + ' gameplay'), 'Xem gameplay')}${watchBtn(k, a.t)}${compareBtn(k)}${followBtn(store(k), a.di, a.d)}`,
-      body: `${kv([[`Hạng tốt nhất, ${ccName(S.cc)}`, top ? `#${top}` : 'ngoài bảng'], ['Ước lượng lượt tải mỗi ngày', estDl(a) ? fmt(estDl(a)) : '–'], [`Rating (${ccName(ratingCc(a))})`, a.sc ? a.sc.toFixed(2) + '★' : '–'], [`Tổng lượt cài${a.inst && a.upd ? `, ${dmy(a.upd)}` : ''}`, a.inst ? fmt(a.inst) : '–'], ['Số đánh giá', fmt(a.rv)], ['Đánh giá mới mỗi ngày', mom != null ? '+' + fmt(mom) : '–'], ['Ngày phát hành', dmy(a.rel)], ['Thấy lần đầu trong bảng', dmy(a.first)]])}
+      body: `${kv([[`Hạng hôm nay, ${ccName(S.cc)}`, top ? `#${top}` : 'ngoài bảng'], best < 999 && [`Hạng cao nhất ${W} ngày qua, ${ccName(S.cc)}`, `#${best}`], ['Ước lượng lượt tải mỗi ngày', estDl(a) ? fmt(estDl(a)) : '–'], [`Rating (${ccName(ratingCc(a))})`, a.sc ? a.sc.toFixed(2) + '★' : '–'], [`Tổng lượt cài${a.inst && a.upd ? `, ${dmy(a.upd)}` : ''}`, a.inst ? fmt(a.inst) : '–'], ['Số đánh giá', fmt(a.rv)], ['Đánh giá mới mỗi ngày', mom != null ? '+' + fmt(mom) : '–'], ['Ngày phát hành', dmy(a.rel)], ['Thấy lần đầu trong bảng', dmy(a.first)]])}
       <h3>Hạng ${W} ngày gần nhất, ${esc(ccName(S.cc))}</h3>
       ${series.length ? lineChart(series, h.dates.slice(w0)) + (series.length > 4 ? `<p class="gd">Đang vẽ 4 bảng có hạng tốt nhất. Các bảng khác: ${series.slice(4).map((x) => `${esc(soft(x.name))} ${x.vals.at(-1) ? '#' + x.vals.at(-1) : '(đã rời bảng)'}`).join('; ')}.</p>` : '') : '<p>Không xuất hiện trong bảng nào của nước này.</p>'}
       ${myAds.length ? `<h3>Quảng cáo đã thu thập (${myAds.length})</h3><div class="shots-g sm">${myAds.slice(0, 6).map(adCard).join('')}</div>${myAds.length > 6 ? `<button class="btn" style="margin-top:12px" data-adgame="${esc(myAds[0].game)}">Xem tất cả quảng cáo</button>` : ''}` : ''}
       ${statSeries}
+      ${rvBox(k)}
       <details class="fold"><summary>Tra thêm ở trang khác</summary><div class="row">${ext(`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(a.t || '')}&search_type=keyword_unordered`, 'Meta Ads')}${ext('https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en?period=30&region=US', 'TikTok Top Ads')}${ext('https://library.tiktok.com/ads', 'TikTok Ad Library')}${ext(adv, 'Google Ads')}${ext('https://adrepository.apple.com/', 'Apple Ads')}${ext(`https://app.sensortower.com/overview/${encodeURIComponent(k.slice(k.indexOf(':') + 1))}?country=US`, 'Sensor Tower')}${ext('https://appgrowing.net/', 'AppGrowing')}</div></details>` }));
+    fillReviews(k);
   }
   function openVideo(id) {
     showModal('<div class="db media">' + (`<div style="aspect-ratio:16/9"><iframe width="100%" height="100%" style="border:0;border-radius:10px" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`) + '</div>');
@@ -1637,10 +1670,11 @@
     t = setTimeout(async () => { onChange(el); await new Promise((r) => setTimeout(r, 30)); const n = document.querySelector(`input[data-k="${el.dataset.k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 300);
   });
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame], [data-pin], [data-watch], [data-cmp], [data-idea], [data-mech], [data-plike], [data-phide], [data-gm], [data-dt], [data-url]');
+    const b = e.target.closest('[data-k][data-i], [data-k][data-v], [data-more], [data-app], [data-vid], [data-toggle], [data-act], [data-ng], [data-play], [data-playable], [data-mp4], [data-adgame], [data-pin], [data-watch], [data-cmp], [data-idea], [data-mech], [data-plike], [data-phide], [data-gm], [data-dt], [data-url], [data-rvf]');
     if (!b) { if (e.target.id === 'modal') closeModal(); return; }
     if (e.target.closest('a[href], label, input, select, textarea') && !e.target.closest('a[href="#"]') && b.matches('[role=button]')) return; // liên kết nằm trong thẻ
     if (b.dataset.act === 'close') { const idea = !!$('#modal-body .idea'); closeModal(); if (idea) render(); return; }
+    if (b.dataset.rvf) { const f = b.dataset.rvf; if (f === 'more') RV.n = 12; else Object.assign(RV, { f, n: 6 }); $('#rvlist').innerHTML = rvList(); $(`#rvlist [data-rvf=${RV.f}]`).focus({ preventScroll: true }); return; }
     if (b.dataset.url) { if (b.dataset.url.startsWith('#')) location.hash = b.dataset.url; else window.open(b.dataset.url, '_blank', 'noopener'); return; }
     if (b.dataset.act === 'fopen') { S.fopen = !S.fopen; save(); render(); return; }
     if (b.dataset.act === 'settings') { openSettings(); return; }

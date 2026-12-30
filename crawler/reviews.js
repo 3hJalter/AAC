@@ -38,15 +38,15 @@ async function loadWatch() { try { return JSON.parse(await fs.readFile('config/w
 async function loadPins() { try { return JSON.parse(await fs.readFile('config/profile.json', 'utf8')).pins || []; } catch { return []; } }
 const MN = Object.fromEntries(MECHANICS.map((m) => [m.key, m.name]));
 
-export async function fetchReviews(key) {
+export async function fetchReviews(key, { cc = 'us', lang = 'en', num = 150, pages = 2 } = {}) {
   const [store, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (store === 'gplay') {
-    const r = await gplay.reviews({ appId: id, sort: gplay.sort.NEWEST, num: 150, country: 'us', lang: 'en' });
+    const r = await gplay.reviews({ appId: id, sort: gplay.sort.NEWEST, num, country: cc, lang });
     return (r.data || r || []).map((x) => ({ s: x.score, t: (x.text || '').replace(/\s+/g, ' ').trim(), d: x.date ? new Date(x.date).toISOString().slice(0, 10) : null }));
   }
   const out = [];
-  for (const page of [1, 2]) {
-    const j = await fetchJSON(`https://itunes.apple.com/us/rss/customerreviews/page=${page}/id=${id}/sortby=mostrecent/json`);
+  for (let page = 1; page <= pages; page++) {
+    const j = await fetchJSON(`https://itunes.apple.com/${cc}/rss/customerreviews/page=${page}/id=${id}/sortby=mostrecent/json`);
     let e = j.feed?.entry || []; if (!Array.isArray(e)) e = [e];
     for (const x of e) if (x['im:rating']) out.push({ s: Number(x['im:rating'].label), t: `${x.title?.label || ''}. ${x.content?.label || ''}`.replace(/\s+/g, ' ').trim(), d: x.updated?.label?.slice(0, 10) || null });
     if (e.length < 40) break;
@@ -54,7 +54,7 @@ export async function fetchReviews(key) {
   return out;
 }
 
-const usable = (rv) => rv.filter((x) => x.t.length > 8);
+export const usable = (rv) => rv.filter((x) => x.t.length > 8);
 // thống kê sao, chủ đề khen/chê và vài review mẫu của một game
 export function reviewStats(all) {
   const rv = usable(all);

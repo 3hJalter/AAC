@@ -39,6 +39,8 @@ export async function buildHealth(date) {
   for (const [k, v] of Object.entries(news?.status || {})) add('Tin ngành', k, v === 'ok', null, v === 'ok' ? null : v, true);
   if (meta.features?.videos) add('Video', 'YouTube', vids && Object.keys(vids.videos || {}).length > 0, Object.keys(vids?.videos || {}).length, vids?.error, true);
   if (rv) add('Đánh giá', 'Review người chơi', Object.keys(rv.games || {}).length > 0, Object.keys(rv.games || {}).length, rv.error, true);
+  const PR = { gplay: 'Nội dung review Google Play', ios: 'Nội dung review App Store', steam: 'Nội dung review Steam' };
+  for (const [k, v] of Object.entries((await readJSON('rv/index.json', {})).status || {})) add('Đánh giá', PR[k], v.ok > 0 || !v.fail, v.ok, v.fail ? `${v.fail} game lỗi: ${v.error}` : null, true, v.ok && v.fail > 0.1 * (v.ok + v.fail) ? { state: 'partial' } : {});
   const fd = report?.focus?.directions || [];
   if (fd.length && meta.features?.ai) add('AI', 'Mổ xẻ hướng của tuần', fd.every((d) => d.ai), fd.filter((d) => d.ai).length, fd.find((d) => d.aiError)?.aiError, true);
 
