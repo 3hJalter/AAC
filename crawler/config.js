@@ -33,6 +33,11 @@ export const STAT_DAYS = 45;          // số ngày giữ lịch sử installs/r
 export const DETAIL_REFRESH_DAYS = 14;// làm mới thông tin app cũ sau N ngày
 export const MAX_DETAIL_FETCH = 1500; // giới hạn số lần lấy chi tiết app Google Play mỗi lần chạy
 
+// Nội dung review hiện trong hộp chi tiết game (crawler/playerreviews.js)
+export const REVIEW_REFRESH_DAYS = 7;   // lấy lại review của một game sau N ngày
+export const REVIEW_MAX_FETCH = 1800;   // số game mobile tối đa mỗi lần chạy (Steam tính riêng)
+export const REVIEW_MAX_MINUTES = 12;   // quá số phút này thì dừng, phần còn lại để lần chạy sau
+
 // Nguồn tin ngành (RSS). Chỉ lấy trang viết cho người LÀM game; trang cho người chơi (code quà, sự kiện) gây nhiễu.
 export const NEWS_FEEDS = [
   { name: 'PocketGamer.biz', url: 'https://www.pocketgamer.biz/rss/' },

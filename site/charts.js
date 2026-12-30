@@ -52,7 +52,7 @@
       const l = cross.querySelector('line'); l.setAttribute('x1', x(cur)); l.setAttribute('x2', x(cur));
       const rows = c.series.map((s, si) => { const v = s.vals[cur]; dots[si].setAttribute('visibility', v ? 'visible' : 'hidden'); if (v) { dots[si].setAttribute('cx', x(cur)); dots[si].setAttribute('cy', y(v)); } return { v: v || null, name: s.name, color: COLOR(si) }; });
       const r = svg.getBoundingClientRect();
-      tip(dm(c.dates[cur]) + '/' + c.dates[cur].slice(0, 4), rows.sort((a, b) => (a.v == null) - (b.v == null) || (c.invert ? a.v - b.v : b.v - a.v)).map((q) => ({ ...q, v: q.v == null ? 'ngoài bảng' : lab(q.v) })), r.left + x(cur), r.top + pt);
+      tip(dm(c.dates[cur]) + '/' + c.dates[cur].slice(0, 4), rows.sort((a, b) => (a.v == null) - (b.v == null) || (c.invert ? a.v - b.v : b.v - a.v)).map((q) => ({ ...q, v: q.v == null ? (c.invert ? 'ngoài bảng' : 'chưa có số') : lab(q.v) })), r.left + x(cur), r.top + pt);
     };
     const hide = () => { cross.setAttribute('visibility', 'hidden'); untip(); };
     svg.addEventListener('pointermove', (e) => { const r = svg.getBoundingClientRect(); show(Math.round(((e.clientX - r.left - pl) / (w - pl - pr)) * (n - 1))); });

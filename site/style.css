@@ -207,3 +207,8 @@ button.pin { border: 0; background: none; color: inherit; cursor: pointer; opaci
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media print { .top, .subtabs, .bottomnav, .foot, .no-print, .more, .fbar { display: none !important; } .tile, .card { break-inside: avoid; } }
+
+/* review người chơi trong hộp chi tiết */
+#rvbox h4 { font-size: 16px; margin: 16px 0 4px; } #rvlist { margin-top: 20px; }
+.rvs { margin: 6px 0 14px; max-width: 80ch; } .rvs article { padding: 14px 0; border-bottom: 1px solid var(--line); } .rvs article:last-child { border: 0; }
+.rvs .gd { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-bottom: 4px; } .rvs p { overflow-wrap: anywhere; } .rvs .st { color: var(--text); letter-spacing: 1px; } .rvs .st i { color: var(--line2); font-style: normal; } .rvs .up { color: var(--up); } .rvs .down { color: var(--down); }

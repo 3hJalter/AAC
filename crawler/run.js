@@ -1,5 +1,5 @@
 // Điểm vào: node crawler/run.js [phần,phần...]   (chạy mỗi ngày bằng GitHub Actions)
-// Các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, reviews, aimech, icons, report, notify
+// Các phần: charts, newgames, publishers, news, ads, playables, china, steam, videos, reviews, playerreviews, aimech, icons, report, notify
 import { COUNTRIES, STORES, CATEGORIES, COLLECTIONS, NEW_GAME_DAYS } from './config.js';
 import { today, readJSON, writeJSON, log, daysBetween, chartIndex } from './lib.js';
 import { crawlCharts } from './charts.js';
@@ -14,6 +14,7 @@ import { crawlSteam } from './steam.js';
 import { buildReport } from './report.js';
 import { classifyMechanics } from './aimech.js';
 import { crawlReviews } from './reviews.js';
+import { crawlPlayerReviews } from './playerreviews.js';
 import { cacheIcons } from './icons.js';
 import { playableExtras } from './plthumbs.js';
 import { buildHealth } from './health.js';
@@ -90,6 +91,7 @@ async function main() {
   for (const f of ['watchlist', 'profile', 'publishers']) {
     try { await writeJSON(`config-${f}.json`, JSON.parse(await fs.readFile(`config/${f}.json`, 'utf8'))); } catch { /* không có */ }
   }
+  if (want('playerreviews')) errors.push(await step('playerreviews', () => crawlPlayerReviews(date, apps, chart)));
   if (want('report')) errors.push(await step('report', () => buildReport(date)));
 
   const old = await readJSON('meta.json', {});
