@@ -38,20 +38,18 @@ async function loadWatch() { try { return JSON.parse(await fs.readFile('config/w
 async function loadPins() { try { return JSON.parse(await fs.readFile('config/profile.json', 'utf8')).pins || []; } catch { return []; } }
 const MN = Object.fromEntries(MECHANICS.map((m) => [m.key, m.name]));
 
-export async function fetchReviews(key, { cc = 'us', lang = 'en', num = 150, pages = 2 } = {}) {
+// mã cửa hàng App Store theo nước (gồm cả nước quét game mới)
+const IOS_STOREFRONT = { us: '143441-1', vn: '143471-2', in: '143467-2', br: '143503-2', gb: '143444-2', ph: '143474-2', ca: '143455-6', au: '143460' };
+export async function fetchReviews(key, { cc = 'us', lang = 'en', num = 150 } = {}) {
   const [store, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (store === 'gplay') {
     const r = await gplay.reviews({ appId: id, sort: gplay.sort.NEWEST, num, country: cc, lang });
     return (r.data || r || []).map((x) => ({ s: x.score, t: (x.text || '').replace(/\s+/g, ' ').trim(), d: x.date ? new Date(x.date).toISOString().slice(0, 10) : null }));
   }
-  const out = [];
-  for (let page = 1; page <= pages; page++) {
-    const j = await fetchJSON(`https://itunes.apple.com/${cc}/rss/customerreviews/page=${page}/id=${id}/sortby=mostrecent/json`);
-    let e = j.feed?.entry || []; if (!Array.isArray(e)) e = [e];
-    for (const x of e) if (x['im:rating']) out.push({ s: Number(x['im:rating'].label), t: `${x.title?.label || ''}. ${x.content?.label || ''}`.replace(/\s+/g, ' ').trim(), d: x.updated?.label?.slice(0, 10) || null });
-    if (e.length < 40) break;
-  }
-  return out;
+  // Không dùng RSS customerreviews: từ 30/12/2026 nó thường trả danh sách rỗng dù game có nhiều review
+  // cc nằm trong đường dẫn vì bộ nhớ đệm của Apple không tách theo header: thiếu nó thì nhận nhầm review của nước vừa gọi trước
+  const j = await fetchJSON(`https://itunes.apple.com/WebObjects/MZStore.woa/wa/userReviewsRow?id=${id}&displayable-kind=11&startIndex=0&endIndex=${num}&sort=4&cc=${cc}`, { headers: { 'x-apple-store-front': `${IOS_STOREFRONT[cc] || IOS_STOREFRONT.us},29` } });
+  return (j.userReviewList || []).map((x) => ({ s: x.rating, t: `${x.title || ''}. ${x.body || ''}`.replace(/\s+/g, ' ').trim(), d: x.date?.slice(0, 10) || null }));
 }
 
 export const usable = (rv) => rv.filter((x) => x.t.length > 8);

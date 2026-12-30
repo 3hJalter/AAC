@@ -63,7 +63,7 @@ export async function crawlPlayerReviews(date, apps, chart) {
       if (streak >= MAX_FAIL || Date.now() > stop) return;
       try {
         const cc = ccOf(k), c = COUNTRIES.find((x) => x.code === cc);
-        const all = store === 'steam' ? await steamReviews(k.slice(6)) : await fetchReviews(k, { cc, lang: c?.lang || 'en', num: 100, pages: 1 });
+        const all = store === 'steam' ? await steamReviews(k.slice(6)) : await fetchReviews(k, { cc, lang: c?.lang || 'en', num: 100 });
         // nhiều người đánh giá mà không trả review nào: store đang chặn, đừng ghi thành "chưa ai viết"
         if (!all.length && (apps[k]?.rv || 0) > 100) throw new Error('store trả về rỗng');
         const { count, dist, avg, topics, likes } = reviewStats(all);
