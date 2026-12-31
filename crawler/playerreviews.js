@@ -42,6 +42,8 @@ async function wanted(date, apps, chart) {
       ...ng.items.filter((x) => x.momentum >= 85).sort((a, b) => b.momentum - a.momentum).map((x) => x.key),
       ...charted.filter((e) => us.has(e.key)).sort(byRank).map((e) => e.key),
       ...charted.filter((e) => !us.has(e.key)).sort(byRank).map((e) => e.key),
+      // game vừa rời bảng vẫn hay được mở xem
+      ...Object.keys(apps).filter((k) => real(k) && apps[k].last && daysBetween(apps[k].last, date) <= 14).sort((a, b) => apps[b].last.localeCompare(apps[a].last)),
     ])],
     steam: Object.entries(steam.games).filter(([, g]) => g.reviews).map(([id]) => `steam:${id}`),
     ccOf: (k) => apps[k]?.scc || ng.items.find((x) => x.key === k)?.rc || 'us',
